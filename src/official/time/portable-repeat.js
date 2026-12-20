@@ -412,6 +412,10 @@
         if (!receivers.size && !waits.size) return;
         const { emit, read, compare, num, contextIdentity, stableHex } = api;
         const c = { ...contextIdentity(conf, 'group-signals'), configuration: conf };
+        // 이미 순정으로 남긴 반복의 준비·정산 함수는 사용자 함수처럼 분기하거나 고치지 않는다.
+        if (api.tag) {
+            for (const id of delays) if (api.isHelper(id)) delays.delete(id);
+        }
         const copies = new Map();
         const declared = new Set(project.functions.map((f) => f.id));
         for (const id of delays)
@@ -432,10 +436,16 @@
                 {},
                 'ertr6' + stableHex(String(serial++)),
             );
+        // 기존 수신부의 보류 조건은 유지하고 새로 생긴 대기 뒤에서만 재개를 확인한다.
+        const held = (b) => api.tag && b?.type === 'wait_until_true' && signalTag.test(b.id);
         const enter = (actions, protectedBody, start) => {
-            const output = start ? [wait()] : [];
+            const output = start && !held(actions[0]) ? [wait()] : [];
             let delayed = false;
             for (const [i, b] of actions.entries()) {
+                if (held(b)) {
+                    output.push(b);
+                    continue;
+                }
                 const call = b.type?.startsWith('func_') && b.type.slice(5);
                 if (protectedBody && copies.has(call)) b.type = 'func_' + copies.get(call);
                 const timed = eventClock(b.statements?.[0] || []);
@@ -450,8 +460,9 @@
                 }
                 output.push(b);
                 if (
-                    (waits.has(b.id) && b.type === 'message_cast_wait') ||
-                    (protectedBody && boundary && i + 1 < actions.length)
+                    ((waits.has(b.id) && b.type === 'message_cast_wait') ||
+                        (protectedBody && boundary && i + 1 < actions.length)) &&
+                    !held(actions[i + 1])
                 )
                     output.push(wait());
                 delayed ||= boundary;
@@ -490,7 +501,7 @@
         }
     }
 
-    function stripSignals(project, stableHex) {
+    function stripSignals(project, stableHex, tag = '') {
         let removed = false;
         const shortLoop = project.functions.some((f) =>
             /ertr[9d][0-9a-f]{48}/.test(
@@ -513,7 +524,7 @@
         const strip = (body) => {
             for (let i = body.length - 1; i >= 0; i--) {
                 const b = body[i];
-                if (b.type === 'wait_until_true' && signalTag.test(b.id)) {
+                if (b.type === 'wait_until_true' && signalTag.test(b.id) && b.id.endsWith(tag)) {
                     body.splice(i, 1);
                     removed = true;
                 } else {
@@ -1369,7 +1380,7 @@
         /^ertra([1-9]\d{0,6})([ruwo])([01])_([drxy]{0,4})_([01])_(\d{1,4})_([0-9a-f]{48})([scl]?)$/;
     const eventClock = (body) => ['c', 'l'].includes(edgeTag.exec(body[0]?.id)?.[8]);
     const boardToken = (id, node, stableHex) => stableHex(JSON.stringify([id, node.id]));
-    const edgeId = (site) => (site.concurrent ? site.index.toString(36) : site.token);
+    const edgeId = (site) => (site.concurrent ? (site.tag || '') + site.index.toString(36) : site.token);
     const hasTail = (site, type) => site.concurrent && type === 'repeat_basic';
     const clockParts = (configuration, site, contextIdentity) => {
         const pool = site.concurrent
@@ -1426,7 +1437,7 @@
         return { start, end, states, io, prime };
     };
     // 순정 반복의 사용자 본문만 남기고, 시간 호출과 계산식은 재생성 결과로 대조한다.
-    function openBoard(project, configurations, stableHex, contextIdentity) {
+    function openBoard(project, configurations, stableHex, contextIdentity, tag = '') {
         const sites = new Map(),
             helpers = new Set(),
             fields = new Set();
@@ -1462,12 +1473,13 @@
                 const node = actions[i];
                 const body = node.statements?.[0];
                 const mark = body?.[0]?.id && edgeTag.exec(body[0].id);
-                if (mark) {
+                if (mark && mark[7].endsWith(tag)) {
                     const [, index, kind, barrier, axes, reset, row, token, version] = mark;
                     const conditional = kind === 'u' || kind === 'w';
                     const conf = natives.get(conditional ? 'repeat_while_true' : node.type);
                     if (!conf || !Array.isArray(node.params)) throw new Error('ENTRY_FLOW_CLOCK_TYPE');
                     const site = {
+                        tag,
                         index: Number(index),
                         kind,
                         barrier: barrier === '1',
@@ -1784,6 +1796,7 @@
                 site = {
                     token,
                     kind,
+                    tag: api.tag,
                     barrier: effect.barrier,
                     index: ++index,
                     concurrent,
@@ -2963,10 +2976,10 @@
         (board.controlMotion ||= new Set()).add(call.id);
         return restore(body);
     }
-    function recoverScope(node, nativeChoices, owner) {
+    function recoverScope(node, nativeChoices, owner, tag) {
         const mark = slot(node, 'BOOL');
         const match = mark?.type === 'True' && /^ertr3([biuw])([tfx])([01])([a-f0-9]{48})$/.exec(mark.id);
-        if (!match || !owner || !Array.isArray(owner.localVariables)) return null;
+        if (!match || !match[4].endsWith(tag) || !owner || !Array.isArray(owner.localVariables)) return null;
         const [, kind, flag, existed, token] = match;
         const type = kind === 'b' ? 'repeat_basic' : kind === 'i' ? 'repeat_inf' : 'repeat_while_true';
         const config = nativeChoices.get(type);
@@ -3004,8 +3017,8 @@
         else owner.useLocalVariables = flag === 't';
         return { body, fields: [], config, params, locals };
     }
-    function recover(node, configuration, nativeChoices, owner) {
-        if (node.type === '_if' && owner) return recoverScope(node, nativeChoices, owner);
+    function recover(node, configuration, nativeChoices, owner, tag = '') {
+        if (node.type === '_if' && owner) return recoverScope(node, nativeChoices, owner, tag);
         if (node.type !== 'repeat_inf' || !handles(configuration)) return null;
         const actions = node.statements?.[0];
         const probe =
@@ -3018,6 +3031,7 @@
                 )
                 ?.statements?.[0]?.at(-1);
         if (probe) {
+            if (!probe.id.endsWith(tag)) return null;
             const finite = actions.at(-1)?.type === '_if';
             const config = finite ? nativeChoices.get('repeat_basic') : configuration;
             if (!handles(config)) return null;
@@ -3094,7 +3108,7 @@
             };
         }
         const inner = actions?.at(-1);
-        if (inner?.type !== 'repeat_basic' || !marker.test(inner.id)) return null;
+        if (inner?.type !== 'repeat_basic' || !marker.test(inner.id) || !inner.id.endsWith(tag)) return null;
         const body = inner.statements?.[0];
         if (!Array.isArray(body) || body.at(-1)?.type !== 'wait_until_true') return null;
         const fields = actions

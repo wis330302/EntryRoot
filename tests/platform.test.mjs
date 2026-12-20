@@ -254,6 +254,27 @@ test('계산 전용 값 함수는 화면 갱신용 객체나 함수를 만들지
     assert.deepEqual(project, original);
 });
 
+test('대기 전용 명령은 장면에 갱신 코드를 추가하지 않고 위치 변경은 반영한다', async () => {
+    const [frame, project] = await Promise.all([frameOwner(), exampleProject()]);
+    const fn = project.functions[0];
+    fn.type = 'normal';
+    const definition = JSON.parse(fn.content);
+    const header = definition[0][0];
+    header.type = 'function_create';
+    header.params = [header.params[0], null];
+    const arg = header.params[0].params[0];
+    header.statements = [[{ type: 'wait_second', params: [arg, null] }]];
+    fn.content = JSON.stringify(definition);
+    for (const obj of project.objects) {
+        const [start, movement] = JSON.parse(obj.script)[0];
+        obj.script = JSON.stringify([[start, movement.params[0]]]);
+    }
+    assert.equal(frame.addDrawers(project), project);
+    header.statements[0].push({ type: 'move_x', params: [{ type: 'number', params: ['1'] }, null] });
+    fn.content = JSON.stringify(definition);
+    assert.equal(frame.addDrawers(project).objects.filter(frame.isDrawer).length, 2);
+});
+
 test('갱신 동작은 필요한 장면에만 남기고 다른 장면에서 편집한 값은 보존한다', async () => {
     const [frame, project] = await Promise.all([frameOwner(), exampleProject()]);
     const fn = project.functions[0];

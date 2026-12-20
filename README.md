@@ -12,6 +12,8 @@ EntryRoot는 엔트리 편집기에서 `.erp` 파일로 블록과 편집 도구�
 
 ## 설치
 
+[공개 시험판](https://github.com/wis330302/EntryRoot/releases)에서 `EntryRoot-extension.zip`을 받아 압축을 풀면 빌드 없이 설치할 수 있습니다. 아래 2단계에서 `manifest.json`이 들어 있는 폴더를 선택하세요. 같은 폴더의 확장을 갱신할 때는 작품을 먼저 저장하고, Chrome 확장 관리에서 새로고침한 뒤 편집기를 다시 여세요.
+
 Chrome 142 이상에서 사용할 수 있습니다. 소스에서 빌드할 때는 Node.js 22.13 이상과 npm이 필요합니다.
 
 ```sh
@@ -23,7 +25,7 @@ npm run build
 2. **압축해제된 확장 프로그램을 로드합니다**를 누르고 빌드한 `dist` 폴더를 선택합니다.
 3. [엔트리 편집기](https://playentry.org/ws/새작업)를 엽니다. 이미 열어 둔 작품이 있다면 작업을 저장한 뒤 새로 고칩니다.
 
-빌드한 확장 ZIP이 있다면 압축을 풀고 `manifest.json`이 있는 폴더를 선택하면 됩니다. [Chrome의 로컬 확장 로드 방법](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world)
+[Chrome의 로컬 확장 로드 방법](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world)
 
 ## 첫 플러그인 사용하기
 
@@ -42,6 +44,12 @@ npm run build
 
 **페이지 직접 접근**은 작품을 읽고 수정하거나 외부로 전송할 권한을 줍니다. 신뢰하는 파일만 별도로 승인하고 Chrome의 사용자 스크립트 설정을 켜세요.
 
+## 작품을 다시 열 때
+
+시간 조절 반복 안의 이동량이나 명령은 확장을 끈 상태에서도 순정 블록으로 편집할 수 있습니다. 생성된 보조 함수의 계산식을 직접 수정하면 해당 부분은 순정 함수 형태로 남습니다. 이때 새로 추가한 시간 블록은 기존 계산식과 별도의 함수를 사용합니다.
+
+편집기의 자동 복구에는 사이트의 저장 공간과 브라우저 설정도 영향을 줍니다. 다른 기기로 옮기거나 확장을 교체하기 전에 작품을 파일로 따로 보관하세요.
+
 ## 개발
 
 | 명령 | 동작 |
@@ -49,9 +57,10 @@ npm run build
 | `npm run build` | 공식 ERP와 확장 파일을 `dist/`에 생성 |
 | `npm test` | 빌드 후 스크립트 연결, 패키지 설치·교체·제거, 장면별 화면 갱신 검사 |
 | `npm run example:data` | 예제 소스에서 `examples/double.erp` 재생성 |
-| `npm run test:browser` | 빌드 후 Chromium에서 파일 선택, 승인, 실행 권한과 버전 전환 검사 |
+| `npm run test:browser` | 로컬 편집기 모형에서 파일 선택, 승인, 실행 권한과 버전 전환 검사 |
+| `npm run test:entry` | 온라인 엔트리 편집기에서 시간 블록을 넣은 작품의 복구와 확장 없는 실행 검사 |
 
-브라우저 검사를 처음 실행하기 전에는 `npx playwright install chromium`으로 Chromium을 설치합니다. 이 검사는 편집기 모형을 사용합니다. 실제 엔트리에서 탭과 블록을 확인하는 방법은 [기여 안내](CONTRIBUTING.md)에 있습니다.
+브라우저 검사를 처음 실행하기 전에는 `npx playwright install chromium`으로 Chromium을 설치합니다. `test:entry`는 인터넷 연결이 필요하며 로그인 없이 두 개의 임시 프로필을 사용합니다. 실행 과정과 수동 확인 방법은 [기여 안내](CONTRIBUTING.md)에 있습니다.
 
 - [플러그인 만들기](docs/plugins.md)에서 ERP 형식과 SDK 사용법을 확인할 수 있습니다.
 - [확장 구조](docs/architecture.md)에서 파일을 읽는 시점부터 작품을 저장하는 경로까지 설명합니다.

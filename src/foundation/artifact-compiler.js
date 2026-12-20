@@ -165,6 +165,15 @@
             record.report?.(Object.freeze(event));
         } catch {}
     };
+    const checkOutput = (artifact, mode) => {
+        for (const [id, record] of transforms) {
+            try {
+                record.finalCheck?.(artifact, mode);
+            } catch {
+                report(record, { status: 'FAILED', id, code: 'ARTIFACT_FINAL_CHECK_FAILED' });
+            }
+        }
+    };
     const BACKUP_NOTES = 'entryRootBackupNotes';
 
     const savedFormActive = (artifact) => {
@@ -1316,17 +1325,24 @@
                 lowerUncompiledFlowBlocks(source);
 
                 let backup = source;
-                for (const [, record] of [...transforms.entries()].sort((left, right) =>
+                let failed = false;
+                for (const [id, record] of [...transforms.entries()].sort((left, right) =>
                     left[0].localeCompare(right[0], 'en'),
                 )) {
                     if (typeof record.backup !== 'function' || !runsOn(record, backup)) continue;
                     try {
                         const next = record.backup(backup);
-                        if (next && typeof next === 'object' && Array.isArray(next.objects)) backup = next;
-                    } catch {}
+                        if (!Array.isArray(next?.objects)) throw new Error('ARTIFACT_BACKUP_INVALID');
+                        backup = next;
+                    } catch {
+                        failed = true;
+                        report(record, { status: 'FAILED', id, code: 'ARTIFACT_BACKUP_FAILED' });
+                    }
                 }
                 const notes = backupNotes();
                 if (notes) backup[BACKUP_NOTES] = notes;
+
+                if (failed) checkOutput(backup, 'backup');
                 ownedArtifacts.add(backup);
                 return backup;
             }
@@ -1392,18 +1408,14 @@
                     report(record, { status: 'FAILED', id, code });
                 }
                 lowerUncompiledFlowBlocks(source);
+                checkOutput(source, 'save');
                 ownedArtifacts.add(source);
                 return source;
             }
             for (const [record, event] of pendingReports) report(record, event);
             lowerUncompiledFlowBlocks(artifact);
             compactArtifact(artifact);
-
-            for (const record of transforms.values()) {
-                try {
-                    record.finalCheck?.(artifact);
-                } catch {}
-            }
+            checkOutput(artifact, 'save');
             ownedArtifacts.add(artifact);
             return artifact;
         };

@@ -1,6 +1,6 @@
 {
   "name": "entryroot",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -12,6 +12,7 @@
     "build": "node scripts/build.mjs",
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:browser": "npm run build && node tests/import.chromium.mjs",
+    "test:entry": "npm run build && node tests/entry.chromium.mjs",
     "plugin:pack": "node scripts/pack-code.mjs",
     "example:data": "node examples/double.mjs"
   },

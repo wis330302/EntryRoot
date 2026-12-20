@@ -52,6 +52,13 @@ async function open() {
     await page.locator('#entryroot-plugin-manager-button').click();
     await panel.locator('#choose-files:enabled').waitFor();
 }
+async function checkFallback(button, glyph) {
+    const icon = await panel.locator(button).evaluate(e => ({
+        glyph: getComputedStyle(e, '::before').content, image: getComputedStyle(e).backgroundImage,
+    }));
+    assert.deepEqual(icon, { glyph: '"' + glyph + '"', image: 'none' });
+}
+
 async function choose(file) {
     const [dialog] = await Promise.all([
         page.waitForEvent('filechooser'),
@@ -97,17 +104,20 @@ try {
     await page.goto('https://playentry.org/ws/entryroot-local-check');
     const initial = await projectState();
     await open();
+    await checkFallback('#close', '×');
     assert.equal(await panel.locator('#inventory li').count(), 0);
     await panel.locator('#close').click();
     await page.locator('#entryroot-plugin-manager-surface iframe').waitFor({ state: 'hidden' });
     assert.equal(await projectState(), initial);
     log('empty-library', 'unchanged');
     const original = JSON.parse(fs.readFileSync(sample));
+    await page.addStyleTag({ content: '.imbtn_pop_back__test { background-image: url("data:image/png;base64,YWJj"); }' });
     await open();
     await choose(sample);
     await state('검토 필요');
     await panel.locator('[data-candidate-id]').first().click();
     await panel.locator('#confirm:enabled').waitFor();
+    await checkFallback('#back', '←');
     assert.equal(await panel.locator('#confirm').textContent(), '격리 설치');
     assert.equal(await panel.locator('#source-text').textContent(), original.code);
     await snap('isolated-review');

@@ -8,16 +8,16 @@
 
     const ARTIFACT_ID = 'entryroot.flow-choices.artifact/v1';
     const repeatProvider = globalThis[Symbol.for('entryroot.flow-repeat/1')];
-    const repeatIdentities = (configuration) => {
+    const repeatIdentities = (configuration, identify = contextIdentity) => {
         const role = flowRole(configuration.nativeBlock);
-        const result = [{ configuration, role, identity: contextIdentity(configuration, role) }];
+        const result = [{ configuration, role, identity: identify(configuration, role) }];
         if (repeatProvider?.handles(configuration)) {
             for (const localRole of repeatProvider.roles(configuration)) {
                 result.push({
                     configuration,
                     role: localRole,
                     portable: true,
-                    identity: contextIdentity(configuration, localRole),
+                    identity: identify(configuration, localRole),
                 });
             }
         }
@@ -302,14 +302,14 @@
         }
         return result;
     };
-    const contextIdentity = (configuration, role, discriminator = '') => {
+    const contextIdentity = (configuration, role, discriminator = '', digest = stableHex) => {
         const owner = repeatProvider?.identity(configuration, role) || configuration.ownerKey;
         const key = `${owner}\u0000${configuration.capability}\u0000${role}`;
         const qualify = (id) =>
             discriminator ? id.slice(0, 8) + discriminator + id.slice(8 + discriminator.length) : id;
-        const hash = qualify(stableHex(key));
+        const hash = qualify(digest(key));
         const prefix = `ersfc${hash.slice(0, 20)}`;
-        const functionId = `ers0${qualify(stableHex(`${key}\u0000function`))}cadr`;
+        const functionId = `ers0${qualify(digest(`${key}\u0000function`))}cadr`;
         return {
             functionId,
             counterId: `${prefix}counter`,
@@ -1205,6 +1205,28 @@
         }
         return identity;
     };
+    const flowHelper = /^ers0[0-9a-f]{48}cadr$/;
+
+    const helperScope = (project, writing) => {
+        let last = -1;
+        for (const fn of project.functions) {
+            if (!flowHelper.test(fn?.id)) continue;
+            const match = /ef10([0-9a-f]{4})cadr$/.exec(fn.id);
+            last = Math.max(last, match ? parseInt(match[1], 16) : 0);
+        }
+        const group = last + Number(writing);
+        if (group <= 0) return { hash: stableHex, identity: contextIdentity, tag: '' };
+        if (group > 65535) throw new Error('ENTRY_FLOW_GROUP_EXHAUSTED');
+        const tag = 'ef10' + group.toString(16).padStart(4, '0');
+        const hash = (value) => {
+            const key = stableHex(tag + '/' + value);
+
+            const first = (parseInt(key.slice(0, 8), 16) ^ parseInt(key.slice(-8), 16)) >>> 0;
+            return first.toString(16).padStart(8, '0') + key.slice(8, -8) + tag;
+        };
+        const identity = (conf, role, slot) => contextIdentity(conf, role, slot, hash);
+        return { hash, identity, tag };
+    };
     const activeChoices = choices;
     const compiler = (
         sourceProject,
@@ -1213,6 +1235,7 @@
         current = true,
         board = null,
         choices = activeChoices,
+        scope = null,
     ) => {
         const Entry = globalThis.Entry;
         if (
@@ -1230,6 +1253,7 @@
             functions: sourceProject.functions.map((model) => ({ ...model })),
             variables: [...sourceProject.variables],
         };
+        const group = scope || helperScope(sourceProject, true);
         let serial = 0;
         const contexts = new Map();
         const bodyCases = new Map();
@@ -1248,7 +1272,7 @@
                 configuration,
                 role,
                 ...(replay?.get(configuration.customType + '/' + role) ||
-                    contextIdentity(configuration, role)),
+                    group.identity(configuration, role)),
             };
             contexts.set(key, context);
             return context;
@@ -1420,7 +1444,7 @@
                         context.portable
                             ? bodyCases.get(context.functionId)[index]
                             : rewriteFlowControl(bodyCases.get(context.functionId)[index], context),
-                        `ersfc-body-${index}`,
+                        `ersfc-body-${index}${group.tag}`,
                     ),
                 ];
             }
@@ -1525,7 +1549,7 @@
                 ? repeatProvider.create({
                       project,
                       choices,
-                      contextIdentity,
+                      contextIdentity: group.identity,
                       contextFor,
                       emit,
                       num,
@@ -1543,11 +1567,13 @@
                       resource,
                       ensureResource,
                       generated,
-                      stableHex,
+                      stableHex: group.hash,
                       functionCall,
                       dispatch,
                       ensureFunction,
                       board,
+                      tag: group.tag,
+                      isHelper: (id) => flowHelper.test(id),
                   })
                 : null;
         const rewriteNode = (node) => {
@@ -1710,7 +1736,7 @@
                                           STACK_IF: body,
                                           STACK_ELSE: stop,
                                       },
-                                `ersfc-condition-${option}-${bodyIndex}`,
+                                `ersfc-condition-${option}-${bodyIndex}${group.tag}`,
                             ),
                         ];
                     }
@@ -2208,16 +2234,25 @@
         }
         try {
             const project = clone(sourceProject);
-            let current = !!repeatProvider?.stripSignals?.(project, stableHex);
+            const group = helperScope(project, false);
+            const retainedHelper = (id) =>
+                group.tag && flowHelper.test(id) && !id.endsWith(group.tag + 'cadr');
+            let current = !!repeatProvider?.stripSignals?.(project, group.hash, group.tag);
             const removedLocals = new Set();
             const helperIds = new Map();
             const configurations = [...choices.values()];
-            const opened = repeatProvider?.openBoard?.(project, configurations, stableHex, contextIdentity);
+            const opened = repeatProvider?.openBoard?.(
+                project,
+                configurations,
+                group.hash,
+                group.identity,
+                group.tag,
+            );
             const board = opened?.sites ?? new Map();
             current ||= board.size > 0;
             for (const configuration of configurations) {
                 if (!scaledChoice(configuration)) continue;
-                for (const descriptor of repeatIdentities(configuration)) {
+                for (const descriptor of repeatIdentities(configuration, group.identity)) {
                     helperIds.set(descriptor.identity.functionId, descriptor);
                 }
             }
@@ -2226,6 +2261,7 @@
             for (const model of project.functions) {
                 const functionId = String(model?.id || '');
                 if (
+                    retainedHelper(functionId) ||
                     helperIds.has(functionId) ||
                     opened?.helpers.has(functionId) ||
                     !/^ers0[0-9a-f]{48}cadr$/.test(functionId)
@@ -2341,8 +2377,8 @@
                 const bodies = [];
                 let invalid = false;
                 visit(content, (node) => {
-                    const match = String(node?.id || '').match(/^ersfc-body-(\d+)$/);
-                    if (!match) return;
+                    const match = /^ersfc-body-(\d+)(ef10[0-9a-f]{4})?$/.exec(node?.id || '');
+                    if (!match || (match[2] || '') !== group.tag) return;
                     const index = Number(match[1]);
                     if (
                         !Number.isSafeInteger(index) ||
@@ -2430,7 +2466,7 @@
                 if (nativeBlock === 'repeat_while_true') {
                     const wrapper = body.length === 1 ? body[0] : null;
                     const match = String(wrapper?.id || '').match(
-                        new RegExp(`^ersfc-condition-(until|while)-${index}$`),
+                        new RegExp(`^ersfc-condition-(until|while)-${index}${group.tag}$`),
                     );
                     const boolIndex = globalThis.Entry?.block?.if_else?.paramsKeyMap?.BOOL;
                     if (
@@ -2471,7 +2507,7 @@
             const rewrite = (node) => {
                 if (!node || typeof node !== 'object') return node;
                 const native = nativeChoices.get(node.type);
-                const inline = repeatProvider?.recover(node, native, nativeChoices, functionOwner);
+                const inline = repeatProvider?.recover(node, native, nativeChoices, functionOwner, group.tag);
                 if (inline) {
                     current ||= !!inline.current;
                     for (const id of inline.fields) inlineResources.add(id);
@@ -2581,7 +2617,13 @@
                 }
                 const defaultConfiguration = nativeChoices.get(String(node.type || ''));
 
-                if (defaultConfiguration && projectNativeDefaults && typeof node.id === 'string' && node.id) {
+                if (
+                    defaultConfiguration &&
+                    projectNativeDefaults &&
+                    !group.tag &&
+                    typeof node.id === 'string' &&
+                    node.id
+                ) {
                     const source = globalThis.Entry?.block?.[defaultConfiguration.nativeBlock];
                     if (source && Array.isArray(source.params)) {
                         const original = clone(node);
@@ -2620,7 +2662,11 @@
             }
             frameObjectId = null;
             for (const functionModel of editable.functions) {
-                if (helperIds.has(String(functionModel.id)) || usedHelpers.has(String(functionModel.id)))
+                if (
+                    retainedHelper(functionModel.id) ||
+                    helperIds.has(String(functionModel.id)) ||
+                    usedHelpers.has(String(functionModel.id))
+                )
                     continue;
                 functionOwner = functionModel;
                 const string = typeof functionModel.content === 'string';
@@ -2692,8 +2738,15 @@
             }
             const comparableBuild = () =>
                 roundTripComparable(
-                    compiler(clone(project), !usedPortable && !current, replay, current, board, choices)
-                        .artifact,
+                    compiler(
+                        clone(project),
+                        !usedPortable && !current,
+                        replay,
+                        current,
+                        board,
+                        choices,
+                        group,
+                    ).artifact,
                     usedHelpers,
                     internalResources,
                 );
@@ -2725,6 +2778,17 @@
         }
     };
 
+    const backup = (source) => {
+        const pending = (code) =>
+            typeof code === 'string' ? code.includes('"entryroot_flow_') : Array.isArray(code);
+        if (
+            !source?.objects?.some((o) => pending(o.script)) &&
+            !source?.functions?.some((f) => pending(f.content))
+        )
+            return source;
+        return compiler(source).artifact;
+    };
+
     const ensureRegistered = () => {
         if (registered) return true;
         const artifactOwner = globalThis[Symbol.for('entryroot.artifact-compiler/1')];
@@ -2733,6 +2797,7 @@
             id: ARTIFACT_ID,
             immutable: true,
             transform: compiler,
+            backup,
             needsReconcile(Entry) {
                 const stored = Entry?.variableContainer?.functions_;
                 if (!stored || typeof stored !== 'object') return false;

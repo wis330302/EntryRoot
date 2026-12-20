@@ -302,8 +302,19 @@
         const callers = new Map();
         try {
             const analyze = (fn, own) => {
-                if (own && fn.type !== 'value') affected.add(fn.id);
+                const command = own && fn.type === 'normal';
+                let header = false,
+                    waits = false;
+                if (own && !command && fn.type !== 'value') affected.add(fn.id);
                 inspect(fn.content, (type) => {
+                    if (command && type === 'function_create') {
+                        header = true;
+                        return;
+                    }
+                    if (command && type === 'wait_second') {
+                        waits = true;
+                        return;
+                    }
                     if (type.startsWith('func_')) {
                         const to = type.slice(5);
                         if (own && !generated.has(to)) affected.add(fn.id);
@@ -313,6 +324,7 @@
                         affected.add(fn.id);
                     }
                 });
+                if (command && !(header && waits)) affected.add(fn.id);
             };
             for (const fn of functions) if (generated.has(fn?.id)) analyze(fn, true);
             if (!affected.size) return needed;

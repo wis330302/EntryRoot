@@ -428,6 +428,28 @@ function showHostError(returnFocus) {
     confirm.focus();
 }
 
+function popupIcons() {
+    const icons = {};
+    for (const sheet of document.styleSheets || []) {
+        let rules;
+        try {
+            rules = sheet.cssRules;
+        } catch {
+            continue;
+        }
+        for (const rule of rules) {
+            const match = /\.imbtn_pop_(close|back)__/.exec(rule.selectorText || '');
+            if (!match || icons[match[1]]) continue;
+            const value = rule.style?.backgroundImage;
+            if (value?.length > 2048) continue;
+            const src = /^url\("(data:image\/(?:svg\+xml|png);base64,[a-zA-Z0-9+/]+=*)"\)$/.exec(value)?.[1];
+            if (src) icons[match[1]] = src;
+            if (icons.close && icons.back) return icons;
+        }
+    }
+    return icons;
+}
+
 function openSurface(url, surfaceNonce, returnFocus) {
     if (document.getElementById(SURFACE_ID)) return Promise.resolve();
     if (!/^[0-9a-f-]{36}$/.test(surfaceNonce || '')) {
@@ -460,6 +482,13 @@ function openSurface(url, surfaceNonce, returnFocus) {
         'border:0',
         'background:#ecf8ff',
     ].join(';');
+    let icons;
+    frame.addEventListener('load', () => {
+        if (!surface.isConnected || frame.parentElement !== surface || !frame.contentWindow) return;
+        icons ??= popupIcons();
+        if (icons.close || icons.back)
+            frame.contentWindow.postMessage({ kind: 'entryroot/popup-icons', icons }, targetOrigin);
+    });
     const sendBinding = () => {
         if (!surface.isConnected || frame.parentElement !== surface || !frame.contentWindow) return;
         frame.contentWindow.postMessage(

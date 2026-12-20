@@ -82,6 +82,7 @@
     const ENGINE_COST = Object.freeze({ pad: 1.6, local: 0.75, level: 4, op: 1.6 });
 
     const ENGINE_BUDGET = 1150;
+    const ENGINE_SCAN_LIMIT = 8192;
     const ENGINE_HEAT = Object.freeze({ loop: 4, branch: 0.25, floor: 0.3 });
 
     const BLOCK_BUDGET = 1000;
@@ -343,12 +344,14 @@
     const LOOPS = new Set(['repeat_inf', 'repeat_basic', 'repeat_while_true']);
     const BRANCHES = new Set(['_if', 'if_else']);
     const callSitesIn = (tree, base, out, HEAT, outerLoopIsTick = false) => {
+        let nodes = 0;
         const visit = (v, mult, top) => {
             if (Array.isArray(v)) {
                 v.forEach((x) => visit(x, mult, top));
                 return;
             }
             if (!isBlock(v)) return;
+            nodes++;
             if (v.type.startsWith('func_')) out.push([v.type.slice(5), base * mult, v]);
             (v.params || []).forEach((x) => visit(x, mult, false));
             const inner = LOOPS.has(v.type)
@@ -361,6 +364,7 @@
             (v.statements || []).forEach((x) => visit(x, inner, false));
         };
         (Array.isArray(tree) ? tree : [tree]).forEach((x) => visit(x, 1, true));
+        return nodes;
     };
 
     const argLiteral = (x) =>
@@ -409,7 +413,11 @@
             );
             for (const [, w, b] of out) {
                 const k = callKey(b);
-                seeds.set(k, (seeds.get(k) || 0) + w);
+                const seed = seeds.get(k);
+                if (seed) {
+                    seed[1] += w;
+                    seed[2]++;
+                } else seeds.set(k, [k, w, 1]);
                 if (!service && !system && !sleeping) user.add(k);
             }
             walk(t, (b) => {
@@ -463,7 +471,7 @@
             user: sorted(user),
             clones: sorted(clones),
             hats: sorted(hats),
-            seeds: [...seeds].sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+            seeds: [...seeds.values()].sort((a, b) => (a[0] < b[0] ? -1 : 1)),
         };
         sum.sig = JSON_.stringify(sum);
 
@@ -600,7 +608,7 @@
                     Boolean(v.isRealTime),
                 ]),
             ),
-            objs: stringify(sums.map((s) => [s.id, s.sig])),
+            objs: stringify(sums.map((s, i) => [s.id, s.sig, input.objects[i].name])),
             msgs: stringify((input.messages || []).map((m) => [m.id, m.name])),
             opts: stringify(options),
         });
@@ -2169,15 +2177,27 @@
 
             const heat = new Map();
             const seeds = [];
-            for (const s of sums) for (const [k, w] of s.seeds) seeds.push([resolveKey(k), w]);
+            const sizes = new Map(),
+                incoming = new Map();
+            const addSites = (id, n) => incoming.set(id, (incoming.get(id) || 0) + n);
+            for (const s of sums)
+                for (const [k, w, n] of s.seeds) {
+                    const id = resolveKey(k);
+                    seeds.push([id, w]);
+                    addSites(id, n);
+                }
 
             const edges = new Map();
             for (const f of p.functions) {
                 const out = [];
-                callSitesIn(contentOf(f), 1, out, HEAT);
+                sizes.set(f.id, callSitesIn(contentOf(f), 1, out, HEAT));
                 const m = new Map();
 
-                for (const [c, w] of out) if (byId.has(c)) m.set(c, (m.get(c) || 0) + w);
+                for (const [c, w] of out)
+                    if (byId.has(c)) {
+                        m.set(c, (m.get(c) || 0) + w);
+                        addSites(c, 1);
+                    }
                 edges.set(f.id, [...m]);
             }
             const seed = new Map();
@@ -2268,21 +2288,63 @@
                     groups = groups.filter((_, k) => k !== best.i && k !== best.j);
                     groups.push(g);
                 }
-                return { groups, costs };
+                return groups;
             };
-            let { groups: egroups, costs: ecost } = mergeGroups(
+            let egroups = mergeGroups(
                 modelOf(),
                 (gs, cs, best) =>
                     [...cs.values()].reduce((s, v) => s + v, 0) + best.add >
                     (options.engineBudget ?? ENGINE_BUDGET),
             );
 
+            const scanGroups = (g) => {
+                if (g.length < 2 || g[0].f.type !== 'normal') return [g];
+                const sites = (x) => incoming.get(x.f.id) || 0;
+                const size = (x) => sizes.get(x.f.id);
+                const limit = ENGINE_SCAN_LIMIT;
+                const all = g.reduce((s, x) => s + sites(x), 0);
+                if (g.reduce((s, x) => s + size(x) * (all - sites(x)), 0) <= limit) return [g];
+                const groups = [],
+                    idle = [];
+
+                let nodes = 0,
+                    refs = 0,
+                    extra = 0,
+                    group = [];
+
+                const order = (a, b) =>
+                    size(a) * sites(b) - size(b) * sites(a) ||
+                    (a.f.id < b.f.id ? -1 : a.f.id > b.f.id ? 1 : 0);
+                for (const x of g.slice().sort(order)) {
+                    const n = size(x),
+                        r = sites(x);
+                    if (!r) {
+                        idle.push(x);
+                        continue;
+                    }
+                    if (extra + nodes * r + refs * n > limit) {
+                        groups.push(group);
+                        group = [];
+                        nodes = refs = extra = 0;
+                    }
+                    extra += nodes * r + refs * n;
+                    nodes += n;
+                    refs += r;
+                    group.push(x);
+                }
+                groups.push(group);
+                if (idle.length) groups.push(idle);
+                return groups;
+            };
+            const target = egroups.length;
+            egroups = egroups.flatMap(scanGroups);
+
             const profile =
                 options.callProfile && typeof options.callProfile === 'object' ? options.callProfile : null;
             if (profile) {
                 const rateOf = (k) =>
-                    Object.hasOwn(profile, k) && Number.isFinite(Number(profile[k]))
-                        ? Number(profile[k])
+                    Object.hasOwn(profile, k) && Number.isFinite(profile[k]) && profile[k] >= 0
+                        ? profile[k]
                         : null;
                 const keyOf = (id) => {
                     const m = String(id).match(/^(ers0g[0-9a-f]{48}[0-9a-z]{4})o(\d+)$/);
@@ -2311,11 +2373,12 @@
                 count('profileCover', Math.round(cover * 100));
                 if (rates.size && cover >= (options.profileMinCover ?? PROFILE_MIN_COVER)) {
                     for (const [id, r] of rates) heat.set(id, Math.max(r, 1e-3));
-                    const target = egroups.length;
-                    ({ groups: egroups, costs: ecost } = mergeGroups(modelOf(), (gs) => gs.length <= target));
+                    const next = mergeGroups(modelOf(), (gs) => gs.length <= target).flatMap(scanGroups);
+                    if (next.length <= egroups.length) egroups = next;
                     count('profiledMembers', rates.size);
                 }
             }
+            if (egroups.length > target) count('scanSeparated', egroups.length - target);
             const engines = [];
             let engSerial = 0;
             const addEngine = (list, originsOf) => {
@@ -2739,6 +2802,66 @@
                         ]),
                     };
                 });
+
+            const objectNames = new Map(input.objects.map((o) => [o.id, o.name]));
+            const bound = new Map();
+            for (const v of input.variables) {
+                const key = /^ers0r([0-9a-f]{48})[0-9a-z]{4}$/.exec(v.id)?.[1];
+                if (!key || !v.object) continue;
+                bound.set(key, bound.has(key) && bound.get(key) !== v.object ? null : v.object);
+            }
+            if (bound.size) {
+                const labels = new Map(),
+                    used = new Set(),
+                    adjusted = new Set(renamed.map((row) => row[0]));
+                for (const f of p.functions) {
+                    const root = contentOf(f)[0][0],
+                        field = root.params[0];
+                    const title = labelText(root);
+                    used.add(title);
+                    const key = /^ers0([0-9a-f]{48})[0-9a-z]{4}$/.exec(f.id)?.[1];
+                    if (
+                        !key ||
+                        !bound.get(key) ||
+                        adjusted.has(f.id) ||
+                        f.type !== 'normal' ||
+                        field?.type !== 'function_field_label' ||
+                        field.params[1]
+                    )
+                        continue;
+                    const model = planModelOf(planIdOf(f.id));
+                    if (
+                        model?.visibility !== 'private' ||
+                        model.template?.length !== 1 ||
+                        model.template[0]?.text !== title
+                    )
+                        continue;
+                    if (!labels.has(title)) labels.set(title, []);
+                    labels.get(title).push([f, bound.get(key)]);
+                }
+                for (const [title, rows] of labels) {
+                    if (rows.length < 2) continue;
+                    for (const [f, owner] of rows) {
+                        const name = String(objectNames.get(owner) || '')
+                            .replace(/\s+/g, ' ')
+                            .trim();
+                        const stem = name && !/[%<>]/.test(name) ? `${title} · ${name}` : title;
+                        let label = stem,
+                            n = 1;
+                        while (used.has(label)) label = `${stem} ${++n}`;
+                        used.add(label);
+                        const c = contentOf(f),
+                            root = c[0][0],
+                            field = root.params[0];
+                        renamed.push([f.id, packFields(field), label]);
+                        const fields = { ...field, params: [label, null] };
+                        f.content = stringify([
+                            [{ ...root, params: [fields, ...root.params.slice(1)] }, ...c[0].slice(1)],
+                            ...c.slice(1),
+                        ]);
+                    }
+                }
+            }
 
             const stride = columns.length;
 
@@ -3216,7 +3339,10 @@
                     ...(options.debug
                         ? {
                               heat: Object.fromEntries(heat),
-                              engineCost: [...ecost.values()].reduce((s, v) => s + v, 0),
+                              engineCost: egroups.reduce(
+                                  (s, g) => s + cost(g.map((x) => ({ ...x, c: heat.get(x.f.id) || 0 }))),
+                                  0,
+                              ),
                               groups: engines.map((e) => e.members.map((f) => f.id)),
                           }
                         : {}),
@@ -3461,19 +3587,27 @@
                 reO(o, (t) => (t.some(isAllocThread) ? t.filter((x) => !isAllocThread(x)) : t)),
             );
 
-            const renamedFields = new Map(info.renamed || []);
+            const renamedFields = new Map(
+                (info.renamed || []).map(([id, fields, label]) => [id, { fields, label }]),
+            );
             p.functions = p.functions.map((f) => {
                 if (!renamedFields.has(f.id)) return f;
                 const c = contentOf(f);
                 const root = c[0][0];
+                const { fields, label } = renamedFields.get(f.id);
+
+                if (
+                    label &&
+                    (root.params[0]?.type !== 'function_field_label' ||
+                        root.params[0].params[0] !== label ||
+                        root.params[0].params[1])
+                )
+                    return f;
                 return {
                     ...f,
                     content: stringify([
                         [
-                            {
-                                ...root,
-                                params: [unpackFields(renamedFields.get(f.id)), ...root.params.slice(1)],
-                            },
+                            { ...root, params: [unpackFields(fields), ...root.params.slice(1)] },
                             ...c[0].slice(1),
                         ],
                         ...c.slice(1),
@@ -3576,15 +3710,18 @@
             });
 
             const engineOps = new Map(info.engines.map((e) => [e.id, e.ops]));
-            const opArity = (e, op) => engineOps.get(e)[op].n;
+            const keepEdits = () => fail('IDENTITY_EDITED_STRUCTURE');
             const unEngineCalls = (tree) =>
                 mapTree(tree, (b) => {
                     if (!b.type.startsWith('func_') || !engineOps.has(b.type.slice(5))) return undefined;
                     const e = b.type.slice(5);
-                    const op = Number(b.params[0]?.params?.[0]);
+                    const op = constNumber(b.params[0]);
                     const meta = engineOps.get(e)[op];
-                    if (!meta) fail('ENGINE_OP_UNKNOWN');
-                    const args = b.params.slice(1, 1 + opArity(e, op)).map((a) => unEngineCalls(a));
+
+                    const padding = (a) =>
+                        a == null || (info.v < 3 && a.type === 'text' && a.params?.[0] === '0');
+                    if (!meta || !b.params.slice(1 + meta.n).every(padding)) keepEdits();
+                    const args = b.params.slice(1, 1 + meta.n).map((a) => unEngineCalls(a));
                     return {
                         ...b,
                         type: `func_${meta.id}`,
@@ -3592,35 +3729,83 @@
                     };
                 });
             const restored = [];
+            let resultSlot = 0;
             for (const e of info.engines) {
                 const f = byId.get(e.id);
                 if (!f) fail('ENGINE_MISSING');
-                const root = contentOf(f)[0][0];
-                const pick = (statements, op) => {
-                    for (let s = statements; ;) {
-                        const head = s?.[0];
-                        if (
-                            s?.length === 1 &&
-                            head?.type === 'if_else' &&
-                            head.params?.[0]?.params?.[0]?.type === `stringParam_${e.id}p0`
-                        ) {
-                            s =
-                                op <= Number(head.params[0].params[2].params[0])
-                                    ? head.statements[0]
-                                    : head.statements[1];
-                            continue;
-                        }
-                        return s || [];
+                const content = contentOf(f),
+                    root = content[0][0];
+                const value = e.ops[0]?.t === 'value';
+                if (
+                    content.length !== 1 ||
+                    content[0].length !== 1 ||
+                    root.type !== (value ? 'function_create_value' : 'function_create')
+                )
+                    keepEdits();
+                if (value) {
+                    resultSlot++;
+                    const output = root.params?.[3];
+                    if (
+                        output?.type !== 'value_of_index_from_list' ||
+                        output.params[1] !== RESULT_LIST ||
+                        constNumber(output.params[3]) !== resultSlot
+                    )
+                        keepEdits();
+                }
+
+                const leaves = [];
+                const collect = (rows, lo, hi) => {
+                    if (lo === hi) {
+                        leaves[lo] = rows || [];
+                        return;
                     }
+                    const branch = rows?.[0],
+                        test = branch?.params?.[0];
+                    const cut = constNumber(test?.params?.[2]);
+                    if (
+                        rows?.length !== 1 ||
+                        branch?.type !== 'if_else' ||
+                        branch.statements?.length !== 2 ||
+                        test?.type !== 'boolean_basic_operator' ||
+                        test.params[0]?.type !== `stringParam_${e.id}p0` ||
+                        test.params[1] !== 'LESS_OR_EQUAL' ||
+                        cut === null ||
+                        cut < lo ||
+                        cut >= hi
+                    )
+                        keepEdits();
+                    collect(branch.statements[0], lo, cut);
+                    collect(branch.statements[1], cut + 1, hi);
                 };
+                collect(root.statements[0], 0, e.ops.length - 1);
                 e.ops.forEach((meta, op) => {
-                    const id = meta.id;
-                    let body = pick(root.statements[0] || [], op).slice(meta.i);
-                    let result = null;
-                    if (meta.t === 'value') {
-                        result = body[body.length - 1]?.params?.[2];
-                        body = body.slice(0, -1);
+                    const id = meta.id,
+                        rows = leaves[op];
+                    let init = 0;
+                    for (const [k, slot] of meta.l.entries()) {
+                        if (String(slot[2] ?? '0') === '0') continue;
+                        const line = rows[init++];
+                        if (
+                            line?.type !== 'set_func_variable' ||
+                            line.params[0] !== `${e.id}_${k.toString(36)}` ||
+                            line.params[1]?.type !== 'text' ||
+                            String(line.params[1].params[0]) !== String(slot[2])
+                        )
+                            keepEdits();
                     }
+                    if (init !== meta.i || (meta.t === 'value') !== value) keepEdits();
+                    let result = null;
+                    if (value) {
+                        const last = rows.at(-1);
+                        if (
+                            last?.type !== 'change_value_list_index' ||
+                            last.params[0] !== RESULT_LIST ||
+                            constNumber(last.params[1]) !== resultSlot
+                        )
+                            keepEdits();
+                        result = last.params[2];
+                    }
+                    const body = rows.slice(init, value ? -1 : undefined);
                     const fields = unpackFields(meta.f);
                     const inputs = fieldInputs({ params: [fields] });
                     const slot = (s) =>
@@ -3779,12 +3964,12 @@
             for (const b of info.bundles) bundleFor.set(`${b.object}#${b.name.replace(/\d+$/, '')}`, b.id);
             const colOfIndex = (idxBlock) => {
                 if (idxBlock?.type !== 'calc_basic' || idxBlock.params?.[1] !== 'PLUS') return null;
-                const k = Number(idxBlock.params[2]?.params?.[0]);
+                const k = constNumber(idxBlock.params[2]);
                 return Number.isInteger(k) ? k - 1 : null;
             };
             const handleStride = Math.max(stride, 1);
             const handleOwnerOf = (h, paramType, currentOwner) => {
-                if (h?.type === paramType) return currentOwner;
+                if (paramType && h?.type === paramType) return currentOwner;
                 if (h?.type === 'get_variable' && /^erh/.test(String(h.params?.[0])))
                     return String(h.params[0]).slice(3);
 
@@ -3793,8 +3978,6 @@
                 return null;
             };
             const targetIdOf = (m) => (m.o.k === 'w' ? `${m.o.d}o${m.o.n}` : m.o.id);
-            const memberFor = (repId, owner) =>
-                (members.get(repId) || []).find((m) => m.owner === owner) || (members.get(repId) || [])[0];
 
             const unHandleCalls = (tree, paramType, currentOwner) =>
                 mapTree(tree, (b) => {
@@ -3802,9 +3985,16 @@
                     const repId = b.type.slice(5);
                     const rep = byId.get(repId);
                     const args = callArgs(b, rep.type);
-                    const owner = handleOwnerOf(args[args.length - 1], paramType, currentOwner);
-                    const m = memberFor(repId, owner);
-                    if (!m) fail('MEMBER_UNKNOWN');
+                    const handle = args.at(-1);
+                    const owner = handleOwnerOf(handle, paramType, currentOwner);
+                    const choices = members.get(repId);
+                    const m =
+                        handle?.type === 'text' && constNumber(handle) === 0
+                            ? choices[0]
+                            : owner == null
+                              ? null
+                              : choices.find((item) => item.owner === owner);
+                    if (!m) keepEdits();
                     const inner = args.slice(0, -1).map((a) => unHandleCalls(a, paramType, currentOwner));
                     return makeCall(targetIdOf(m), rep.type, inner, b.id);
                 });
@@ -4271,6 +4461,15 @@
                         if (fresh && out?.detail?.names) nameOwner()?.restore?.(out.detail.names);
                         return out;
                     } catch (error) {
+                        if (fresh && error?.message === 'IDENTITY_EDITED_STRUCTURE') {
+                            try {
+                                globalThis.Entry?.toast?.alert?.(
+                                    '순정 블록을 유지했습니다',
+                                    '보조 함수의 구조가 바뀌어 편집한 내용을 순정 블록으로 열었습니다. 저장 전 사본에서 실행 결과를 확인해 주세요.',
+                                    true,
+                                );
+                            } catch {}
+                        }
                         return {
                             artifact,
                             changed: false,

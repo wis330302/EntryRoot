@@ -5,7 +5,10 @@
     const KEY = Symbol.for(CONTRACT);
     if (typeof window !== 'undefined' && globalThis[KEY]?.contract === CONTRACT) return;
 
-    const GENERATED_STATE = /^(?:ers0[a-z]?[0-9a-f]{24}[0-9a-z]*|erstate|erret)$/;
+    const GENERATED_STATE =
+        /^(?:ers0[a-z]?[0-9a-f]{24}[0-9a-z]*|ersfc[0-9a-f]{20}(?:counter|flow|credit|remaining|prepared|applied|start[xyrd]|target[xyrd])|erstate|erret)$/;
+    const EDITOR_FLOW = /^entryroot_flow_[0-9a-f]{24}_[a-z][a-z0-9_]*$/;
+    const EDITOR_FIELD = /^entryroot_[a-z][a-z0-9_]{0,31}$/;
 
     const OWN_LIST = /^ers0r[0-9a-f]{24}([0-9a-f]{24})[0-9a-z]{4}$/;
 
@@ -99,6 +102,12 @@
                 return;
             }
             walkBlocks(tree, (block) => {
+                if (EDITOR_FLOW.test(block.type)) note('editor', block.type, where);
+                if (block.type === 'coordinate_object') {
+                    const index = globalThis.Entry?.block?.coordinate_object?.paramsKeyMap?.COORDINATE ?? 3;
+                    const field = block.params?.[index];
+                    if (typeof field === 'string' && EDITOR_FIELD.test(field)) note('editor', field, where);
+                }
                 if (block.type.startsWith('func_') && !functionIds.has(block.type.slice(5)))
                     note('function', block.type.slice(5), where);
                 (block.params || []).forEach((param, index) => {
@@ -133,7 +142,7 @@
     const summary = { last: null };
     let lastNotice = { text: '', at: 0 };
 
-    const onSaved = (artifact) => {
+    const onSaved = (artifact, mode = 'save') => {
         const outcome = checkReferences(artifact);
         summary.last = {
             ok: outcome.ok,
@@ -143,17 +152,26 @@
         };
         if (outcome.ok) return outcome;
 
-        const text = outcome.problems.map((item) => `${item.kind}:${item.id}:${item.count}`).join('|');
+        const text =
+            mode + '|' + outcome.problems.map((item) => `${item.kind}:${item.id}:${item.count}`).join('|');
         const now = Date.now();
         if (text === lastNotice.text && now - lastNotice.at < 30000) return outcome;
         lastNotice = { text, at: now };
         const calls = outcome.problems
             .filter((item) => item.kind === 'function')
             .reduce((sum, item) => sum + item.count, 0);
-        const toast = globalThis.Entry?.toast;
-        toast?.alert?.(
-            '저장한 작품을 확인해 주세요',
-            `확장 없이 실행하면 오류가 날 수 있습니다(없는 항목 ${outcome.problems.length}종${calls ? `, 없는 함수 호출 ${calls}곳` : ''}). 확장을 켜고 작품을 다시 열어 누락된 항목을 확인해 주세요.`,
+        const remaining = outcome.problems
+            .filter((item) => item.kind === 'editor')
+            .reduce((sum, item) => sum + item.count, 0);
+        const detail = remaining
+            ? `순정 블록으로 변환되지 않은 곳이 ${remaining}개 있습니다.`
+            : calls
+              ? `존재하지 않는 함수를 ${calls}곳에서 호출합니다.`
+              : '작품 안의 블록이나 참조를 읽을 수 없습니다.';
+        const title = mode === 'backup' ? '자동 복구본을 확인해 주세요' : '저장한 작품을 확인해 주세요';
+        globalThis.Entry?.toast?.alert?.(
+            title,
+            detail + ' 편집기를 닫기 전에 별도 파일로 저장하고 사본을 다시 열어 확인해 주세요.',
             true,
         );
         return outcome;

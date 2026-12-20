@@ -35,7 +35,6 @@ summary:focus-visible,
 .surface-header {
     position: relative;
     height: 56px;
-
     padding: 0 180px 0 68px;
     border-bottom: 1px solid #e2e2e2;
     background: #fff;
@@ -64,8 +63,8 @@ summary:focus-visible,
     background-size: 40px auto;
 }
 
-#close { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2040%2040%22%20fill%3D%22none%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20stroke%3D%22%234f80ff%22%20d%3D%22M12.5%2012.5L27.5%2027.5%22%2F%3E%3Cpath%20stroke%3D%22%23ffb500%22%20d%3D%22M27.5%2012.5L12.5%2027.5%22%2F%3E%3C%2Fsvg%3E"); }
-#back { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2040%2040%22%20fill%3D%22none%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20stroke%3D%22%234f80ff%22%20d%3D%22M14%2020H28.5%22%2F%3E%3Cpath%20stroke%3D%22%23ffb500%22%20d%3D%22M16.5%2014.5L11%2020L16.5%2025.5%22%2F%3E%3C%2Fsvg%3E"); }
+#close:not([data-entry-icon])::before { content: "×"; }
+#back:not([data-entry-icon])::before { content: "←"; }
 
 .primary-button {
     position: absolute;
@@ -243,7 +242,6 @@ summary:focus-visible,
     right: 16px;
     top: 12px;
     display: flex;
-
     gap: 4px;
 }
 
