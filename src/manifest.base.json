@@ -1,0 +1,68 @@
+{
+  "manifest_version": 3,
+  "name": "EntryRoot",
+  "version": "0.0.1",
+  "minimum_chrome_version": "142",
+  "permissions": [
+    "scripting",
+    "userScripts"
+  ],
+  "host_permissions": [
+    "https://playentry.org/*"
+  ],
+  "background": {
+    "service_worker": "foundation/bootstrap.js",
+    "type": "module"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self';",
+    "sandbox": "default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; media-src 'none'; frame-src 'none'; child-src 'none'; worker-src data:; object-src 'none'; base-uri 'none'; form-action 'none'; sandbox allow-scripts"
+  },
+  "sandbox": {
+    "pages": [
+      "foundations/editor-surface/sandbox.html",
+      "foundations/block-runtime/sandbox.html",
+      "foundations/block-authoring/sandbox.html",
+      "foundations/code/sandbox.html"
+    ]
+  },
+  "content_scripts": [],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "entry/index.html",
+        "entry/index.js",
+        "entry/review.html",
+        "entry/review.js",
+        "entry/style.css",
+        "entry/plugin-package.svg",
+        "entry/plugin-package-on.svg",
+        "foundations/sandbox-worker.js",
+        "foundations/editor-surface/sandbox.html",
+        "foundations/editor-surface/sandbox.js",
+        "foundations/block-runtime/sandbox.html",
+        "foundations/block-runtime/sandbox.js",
+        "foundations/block-authoring/sandbox.html",
+        "foundations/block-authoring/sandbox.js",
+        "official/time/icons/time.svg",
+        "official/time/icons/time_on.svg",
+        "official/time/icons/time_icon.svg",
+        "official/physics/icons/physics.svg",
+        "official/physics/icons/physics_on.svg",
+        "official/physics/icons/physics_icon.svg",
+        "official/physics/icons/collider.svg",
+        "official/physics/icons/collider_on.svg",
+        "official/physics/icons/collider_icon.svg",
+        "official/camera/icons/camera.svg",
+        "official/camera/icons/camera_on.svg",
+        "official/camera/icons/camera_icon.svg",
+        "foundations/code/relay.html",
+        "foundations/code/sandbox.html",
+        "foundations/code/sandbox.js"
+      ],
+      "matches": [
+        "https://playentry.org/*"
+      ]
+    }
+  ]
+}

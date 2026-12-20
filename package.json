@@ -1,0 +1,23 @@
+{
+  "name": "entryroot",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "엔트리 편집기에서 ERP 플러그인을 설치하고 사용하는 Chrome 확장 프로그램",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "test:browser": "npm run build && node tests/import.chromium.mjs",
+    "plugin:pack": "node scripts/pack-code.mjs",
+    "example:data": "node examples/double.mjs"
+  },
+  "devDependencies": {
+    "acorn": "8.19.0",
+    "esbuild": "0.28.2",
+    "playwright": "1.62.1"
+  }
+}

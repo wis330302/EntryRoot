@@ -1,0 +1,139 @@
+{
+  "format": "entryroot.erp-data",
+  "formatVersion": "7",
+  "functions": [
+    {
+      "binding": "package",
+      "body": [],
+      "category": "arithmetic",
+      "id": "double",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": "3"
+          },
+          "id": "number",
+          "kind": "string"
+        }
+      ],
+      "kind": "value",
+      "locals": [],
+      "result": {
+        "args": {
+          "LEFTHAND": {
+            "input": "number",
+            "kind": "input"
+          },
+          "OPERATOR": {
+            "kind": "choice",
+            "value": "MULTI"
+          },
+          "RIGHTHAND": {
+            "kind": "literal",
+            "value": "2"
+          }
+        },
+        "branches": {},
+        "kind": "block",
+        "type": "calc_basic"
+      },
+      "template": [
+        {
+          "input": "number"
+        },
+        {
+          "text": "의 두 배"
+        }
+      ],
+      "visibility": "public"
+    }
+  ],
+  "package": {
+    "categories": [
+      {
+        "appearance": {
+          "blockColor": "#4f80ff",
+          "emphasizedColor": "#4f80ff",
+          "outerLine": "#1b3ad8",
+          "selectedColor": "#4f80ff"
+        },
+        "icons": {
+          "block": {
+            "layers": [
+              {
+                "cx": "10",
+                "cy": "16",
+                "fill": "#4f80ff",
+                "kind": "circle",
+                "r": "5",
+                "stroke": "none"
+              },
+              {
+                "cx": "22",
+                "cy": "16",
+                "fill": "#4f80ff",
+                "kind": "circle",
+                "r": "5",
+                "stroke": "none"
+              }
+            ]
+          },
+          "normal": {
+            "layers": [
+              {
+                "cx": "10",
+                "cy": "16",
+                "fill": "#4f80ff",
+                "kind": "circle",
+                "r": "5",
+                "stroke": "none"
+              },
+              {
+                "cx": "22",
+                "cy": "16",
+                "fill": "#4f80ff",
+                "kind": "circle",
+                "r": "5",
+                "stroke": "none"
+              }
+            ]
+          },
+          "selected": {
+            "layers": [
+              {
+                "cx": "10",
+                "cy": "16",
+                "fill": "#ffffff",
+                "kind": "circle",
+                "r": "5",
+                "stroke": "none"
+              },
+              {
+                "cx": "22",
+                "cy": "16",
+                "fill": "#ffffff",
+                "kind": "circle",
+                "r": "5",
+                "stroke": "none"
+              }
+            ]
+          }
+        },
+        "id": "arithmetic",
+        "labels": {
+          "en": "Double",
+          "ko": "곱셈"
+        }
+      }
+    ],
+    "id": "org.example.double",
+    "name": "두 배 계산",
+    "summary": "입력한 수에 2를 곱한 값을 돌려줍니다.",
+    "version": "1.0.0"
+  },
+  "requires": {
+    "resourceProfile": "entryroot.s0-facade-data/7",
+    "sdkVersion": "7"
+  }
+}

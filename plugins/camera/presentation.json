@@ -1,0 +1,278 @@
+{
+ "schema": "entryroot.package-presentation/1",
+ "sourceDigest": "@SOURCE_SHA256@",
+ "categories": [
+  {
+   "id": "camera",
+   "icons": {
+    "normal": "official/camera/icons/camera.svg",
+    "selected": "official/camera/icons/camera_on.svg",
+    "block": "official/camera/icons/camera_icon.svg"
+   }
+  }
+ ],
+ "flowChoices": [
+  {
+   "nativeBlock": "locate_x",
+   "template": {
+    "ko": "x: %1 위치로 이동하기 %3 %2",
+    "en": "Move to the X: %1 %3 %2",
+    "jp": "x: %1 の位置に移動する %3 %2",
+    "vn": "di chuyển đến X: %1 %3 %2"
+   },
+   "options": [
+    {
+     "value": "default",
+     "labels": {
+      "ko": "기본",
+      "en": "default",
+      "jp": "基本",
+      "vn": "mặc định"
+     }
+    },
+    {
+     "value": "world",
+     "labels": {
+      "ko": "카메라 기준",
+      "en": "camera",
+      "jp": "カメラ基準",
+      "vn": "theo máy ảnh"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "input": "VALUE",
+     "offset": {
+      "self": "entryroot.camera.frame-x/v1",
+      "shared": "entryroot.camera.view-x/v1"
+     },
+     "scale": {
+      "self": "entryroot.camera.frame-zoom/v1",
+      "shared": "entryroot.camera.view-zoom/v1"
+     }
+    }
+   ]
+  },
+  {
+   "nativeBlock": "locate_y",
+   "template": {
+    "ko": "y: %1 위치로 이동하기 %3 %2",
+    "en": "Move to the Y: %1 %3 %2",
+    "jp": "y: %1 の位置に移動する %3 %2",
+    "vn": "di chuyển đến Y: %1 %3 %2"
+   },
+   "options": [
+    {
+     "value": "default",
+     "labels": {
+      "ko": "기본",
+      "en": "default",
+      "jp": "基本",
+      "vn": "mặc định"
+     }
+    },
+    {
+     "value": "world",
+     "labels": {
+      "ko": "카메라 기준",
+      "en": "camera",
+      "jp": "カメラ基準",
+      "vn": "theo máy ảnh"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "input": "VALUE",
+     "offset": {
+      "self": "entryroot.camera.frame-y/v1",
+      "shared": "entryroot.camera.view-y/v1"
+     },
+     "scale": {
+      "self": "entryroot.camera.frame-zoom/v1",
+      "shared": "entryroot.camera.view-zoom/v1"
+     }
+    }
+   ]
+  },
+  {
+   "nativeBlock": "locate_xy",
+   "template": {
+    "ko": "x: %1 y: %2 위치로 이동하기 %4 %3",
+    "en": "Move to the X: %1 Y: %2 %4 %3",
+    "jp": "x: %1 y: %2 の位置に移動する %4 %3",
+    "vn": "di chuyển đến X: %1 Y: %2 %4 %3"
+   },
+   "options": [
+    {
+     "value": "default",
+     "labels": {
+      "ko": "기본",
+      "en": "default",
+      "jp": "基本",
+      "vn": "mặc định"
+     }
+    },
+    {
+     "value": "world",
+     "labels": {
+      "ko": "카메라 기준",
+      "en": "camera",
+      "jp": "カメラ基準",
+      "vn": "theo máy ảnh"
+     }
+    }
+   ],
+   "inputs": [
+    {
+     "input": "VALUE1",
+     "offset": {
+      "self": "entryroot.camera.frame-x/v1",
+      "shared": "entryroot.camera.view-x/v1"
+     },
+     "scale": {
+      "self": "entryroot.camera.frame-zoom/v1",
+      "shared": "entryroot.camera.view-zoom/v1"
+     }
+    },
+    {
+     "input": "VALUE2",
+     "offset": {
+      "self": "entryroot.camera.frame-y/v1",
+      "shared": "entryroot.camera.view-y/v1"
+     },
+     "scale": {
+      "self": "entryroot.camera.frame-zoom/v1",
+      "shared": "entryroot.camera.view-zoom/v1"
+     }
+    }
+   ]
+  }
+ ],
+ "nameCollections": [
+  {
+   "id": "camera-layer",
+   "labels": {
+    "ko": "카메라 레이어",
+    "en": "Camera layer",
+    "jp": "カメラレイヤー",
+    "vn": "Lớp camera"
+   },
+   "max": 8,
+   "defaults": [
+    "게임",
+    "HUD",
+    "배경"
+   ]
+  }
+ ],
+ "inputWidgets": [
+  {
+   "function": "camera-layers-add",
+   "input": "name",
+   "widget": "name",
+   "collection": "camera-layer",
+   "fixed": [
+    "전체",
+    "화면"
+   ]
+  },
+  {
+   "function": "camera-layers-follow-part",
+   "input": "name",
+   "widget": "name",
+   "collection": "camera-layer"
+  },
+  {
+   "function": "camera-layers-set-zoom",
+   "input": "name",
+   "widget": "name",
+   "collection": "camera-layer",
+   "fixed": [
+    "전체"
+   ]
+  },
+  {
+   "function": "camera-layers-zoom",
+   "input": "name",
+   "widget": "name",
+   "collection": "camera-layer"
+  },
+  {
+   "function": "camera-layers-camera",
+   "input": "name",
+   "widget": "name",
+   "collection": "camera-layer",
+   "fixed": [
+    "전체"
+   ]
+  },
+  {
+   "function": "camera-layers-set-bounds",
+   "input": "name",
+   "widget": "name",
+   "collection": "camera-layer",
+   "fixed": [
+    "전체"
+   ]
+  },
+  {
+   "function": "camera-layers-clear-bounds",
+   "input": "name",
+   "widget": "name",
+   "collection": "camera-layer",
+   "fixed": [
+    "전체"
+   ]
+  },
+  {
+   "function": "camera-layers-set-deadzone",
+   "input": "name",
+   "widget": "name",
+   "collection": "camera-layer",
+   "fixed": [
+    "전체"
+   ]
+  },
+  {
+   "function": "camera-layers-set-smooth",
+   "input": "name",
+   "widget": "name",
+   "collection": "camera-layer",
+   "fixed": [
+    "전체"
+   ]
+  },
+  {
+   "function": "camera-layers-change-zoom",
+   "input": "name",
+   "widget": "name",
+   "collection": "camera-layer",
+   "fixed": [
+    "전체"
+   ]
+  },
+  {
+   "function": "camera-layers-value",
+   "input": "name",
+   "widget": "name",
+   "collection": "camera-layer",
+   "fixed": [
+    "전체"
+   ]
+  }
+ ],
+ "palette": [
+  "camera-layers-camera",
+  "camera-layers-set-bounds",
+  "camera-layers-clear-bounds",
+  "camera-layers-set-deadzone",
+  "camera-layers-set-smooth",
+  "camera-layers-set-zoom",
+  "camera-layers-change-zoom",
+  "camera-layers-add",
+  "camera-layers-follow-part",
+  "camera-layers-value"
+ ]
+}

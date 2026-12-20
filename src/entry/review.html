@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EntryRoot 플러그인 검토</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="surface-header">
+    <h1 id="review-heading" tabindex="-1">플러그인 검토</h1>
+    <button id="back" class="close-button" type="button" aria-label="목록으로"></button>
+    <button id="confirm" class="primary-button" type="button" disabled>설치</button>
+  </header>
+
+  <main class="surface-content review-content">
+    <p id="review-status" class="status" role="status" aria-live="polite">검토 정보를 확인하고 있습니다.</p>
+    <section id="review-details" class="review-card" hidden>
+      <h2>패키지</h2>
+      <dl id="package-details"></dl>
+
+      <h2 id="export-title">추가할 블록</h2>
+      <ul id="export-list" class="plain-list"></ul>
+
+      <h2 id="capability-title">사용하는 Entry 블록</h2>
+      <ul id="capability-list" class="plain-list"></ul>
+
+      <h2 id="delta-title">블록을 처음 사용할 때 생길 변경</h2>
+      <ul id="delta-list" class="plain-list"></ul>
+
+      <details id="source-details" hidden>
+        <summary>실행할 코드 보기</summary>
+        <code id="source-text"></code>
+      </details>
+      <details>
+        <summary>검증 정보</summary>
+        <ul id="capability-id-list" class="plain-list"></ul>
+        <dl id="digest-details"></dl>
+        <dl id="cost-details"></dl>
+        <code id="review-digest"></code>
+      </details>
+    </section>
+    <button id="retry" class="secondary-button" type="button" hidden>목록으로 돌아가기</button>
+  </main>
+  <dialog id="page-confirm" class="confirm-dialog" aria-labelledby="page-confirm-heading">
+    <form method="dialog">
+      <h2 id="page-confirm-heading">페이지 직접 접근</h2>
+      <p><strong id="page-package"></strong><br>모든 엔트리 편집기에서<br>작품을 읽고 수정하거나<br>외부로 보낼 수 있습니다.<br>이 파일에 직접 접근을 허용할까요?</p>
+      <div class="confirm-actions">
+        <button id="page-cancel" class="secondary-button" type="button">취소</button>
+        <button id="page-allow" class="primary-button" type="button">직접 접근 허용</button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="review.js"></script>
+</body>
+</html>

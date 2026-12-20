@@ -1,0 +1,337 @@
+{
+  "schema": "entryroot.package-presentation/1",
+  "sourceDigest": "@SOURCE_SHA256@",
+  "categories": [
+    {
+      "id": "time",
+      "icons": {
+        "normal": "official/time/icons/time.svg",
+        "selected": "official/time/icons/time_on.svg",
+        "block": "official/time/icons/time_icon.svg"
+      }
+    }
+  ],
+  "flowChoices": [
+    {
+      "nativeBlock": "repeat_basic",
+      "capability": "entryroot.time.scale/v1",
+      "template": {
+        "ko": "%1 번 반복하기 %3 %2",
+        "en": "repeat %1 times %3 %2",
+        "jp": "%1 回繰り返す %3 %2",
+        "vn": "lặp lại %1 lần %3 %2"
+      },
+      "options": [
+        {
+          "value": "default",
+          "labels": { "ko": "기본", "en": "default", "jp": "基本", "vn": "mặc định" }
+        },
+        {
+          "value": "scaled",
+          "labels": { "ko": "시간 속도", "en": "time speed", "jp": "時間の速さ", "vn": "tốc độ thời gian" }
+        }
+      ]
+    },
+    {
+      "nativeBlock": "repeat_inf",
+      "capability": "entryroot.time.scale/v1",
+      "template": {
+        "ko": "계속 반복하기 %3 %1",
+        "en": "repeat infinitely %3 %1",
+        "jp": "ずっと繰り返す %3 %1",
+        "vn": "lặp lại mãi mãi %3 %1"
+      },
+      "options": [
+        {
+          "value": "default",
+          "labels": { "ko": "기본", "en": "default", "jp": "基本", "vn": "mặc định" }
+        },
+        {
+          "value": "scaled",
+          "labels": { "ko": "시간 속도", "en": "time speed", "jp": "時間の速さ", "vn": "tốc độ thời gian" }
+        }
+      ]
+    },
+    {
+      "nativeBlock": "repeat_while_true",
+      "capability": "entryroot.time.scale/v1",
+      "template": {
+        "ko": "%1 %2 반복하기 %4 %3",
+        "en": "repeat %2 %1 %4 %3",
+        "jp": "%1 %2 繰り返す %4 %3",
+        "vn": "lặp lại %2 %1 %4 %3"
+      },
+      "options": [
+        {
+          "value": "default",
+          "labels": { "ko": "기본", "en": "default", "jp": "基本", "vn": "mặc định" }
+        },
+        {
+          "value": "scaled",
+          "labels": { "ko": "시간 속도", "en": "time speed", "jp": "時間の速さ", "vn": "tốc độ thời gian" }
+        }
+      ]
+    },
+    {
+      "nativeBlock": "wait_second",
+      "capability": "entryroot.time.scale/v1",
+      "template": {
+        "ko": "%1 초 기다리기 %3 %2",
+        "en": "wait %1 seconds %3 %2",
+        "jp": "%1 秒待つ %3 %2",
+        "vn": "đợi %1 giây %3 %2"
+      },
+      "options": [
+        {
+          "value": "default",
+          "labels": { "ko": "기본", "en": "default", "jp": "基本", "vn": "mặc định" }
+        },
+        {
+          "value": "scaled",
+          "labels": { "ko": "시간 속도", "en": "time speed", "jp": "時間の速さ", "vn": "tốc độ thời gian" }
+        }
+      ]
+    },
+    {
+      "kind": "adapter",
+      "nativeBlock": "move_direction",
+      "existingOnly": true,
+      "function": "native-move-direction",
+      "options": [
+        {
+          "value": "default",
+          "labels": { "ko": "기본", "en": "default", "jp": "基本", "vn": "mặc định" }
+        },
+        {
+          "value": "scaled",
+          "labels": { "ko": "시간 속도", "en": "time speed", "jp": "時間の速さ", "vn": "tốc độ thời gian" }
+        }
+      ]
+    },
+    {
+      "kind": "adapter",
+      "nativeBlock": "move_x",
+      "existingOnly": true,
+      "function": "native-move-x",
+      "options": [
+        {
+          "value": "default",
+          "labels": { "ko": "기본", "en": "default", "jp": "基本", "vn": "mặc định" }
+        },
+        {
+          "value": "scaled",
+          "labels": { "ko": "시간 속도", "en": "time speed", "jp": "時間の速さ", "vn": "tốc độ thời gian" }
+        }
+      ]
+    },
+    {
+      "kind": "adapter",
+      "nativeBlock": "move_y",
+      "existingOnly": true,
+      "function": "native-move-y",
+      "options": [
+        {
+          "value": "default",
+          "labels": { "ko": "기본", "en": "default", "jp": "基本", "vn": "mặc định" }
+        },
+        {
+          "value": "scaled",
+          "labels": { "ko": "시간 속도", "en": "time speed", "jp": "時間の速さ", "vn": "tốc độ thời gian" }
+        }
+      ]
+    },
+    {
+      "kind": "adapter",
+      "nativeBlock": "move_xy_time",
+      "function": "native-move-xy-time",
+      "options": [
+        {
+          "value": "default",
+          "labels": { "ko": "기본", "en": "default", "jp": "基本", "vn": "mặc định" }
+        },
+        {
+          "value": "scaled",
+          "labels": { "ko": "시간 속도", "en": "time speed", "jp": "時間の速さ", "vn": "tốc độ thời gian" }
+        }
+      ]
+    },
+    {
+      "kind": "adapter",
+      "nativeBlock": "locate_xy_time",
+      "function": "native-locate-xy-time",
+      "options": [
+        {
+          "value": "default",
+          "labels": { "ko": "기본", "en": "default", "jp": "基本", "vn": "mặc định" }
+        },
+        {
+          "value": "scaled",
+          "labels": { "ko": "시간 속도", "en": "time speed", "jp": "時間の速さ", "vn": "tốc độ thời gian" }
+        }
+      ]
+    },
+    {
+      "kind": "adapter",
+      "nativeBlock": "locate_object_time",
+      "function": "native-locate-object-time",
+      "options": [
+        {
+          "value": "default",
+          "labels": { "ko": "기본", "en": "default", "jp": "基本", "vn": "mặc định" }
+        },
+        {
+          "value": "scaled",
+          "labels": { "ko": "시간 속도", "en": "time speed", "jp": "時間の速さ", "vn": "tốc độ thời gian" }
+        }
+      ]
+    },
+    {
+      "kind": "adapter",
+      "nativeBlock": "rotate_relative",
+      "existingOnly": true,
+      "function": "native-rotate-relative",
+      "options": [
+        {
+          "value": "default",
+          "labels": { "ko": "기본", "en": "default", "jp": "基本", "vn": "mặc định" }
+        },
+        {
+          "value": "scaled",
+          "labels": { "ko": "시간 속도", "en": "time speed", "jp": "時間の速さ", "vn": "tốc độ thời gian" }
+        }
+      ]
+    },
+    {
+      "kind": "adapter",
+      "nativeBlock": "direction_relative",
+      "existingOnly": true,
+      "function": "native-direction-relative",
+      "options": [
+        {
+          "value": "default",
+          "labels": { "ko": "기본", "en": "default", "jp": "基本", "vn": "mặc định" }
+        },
+        {
+          "value": "scaled",
+          "labels": { "ko": "시간 속도", "en": "time speed", "jp": "時間の速さ", "vn": "tốc độ thời gian" }
+        }
+      ]
+    },
+    {
+      "kind": "adapter",
+      "nativeBlock": "rotate_by_time",
+      "function": "native-rotate-by-time",
+      "options": [
+        {
+          "value": "default",
+          "labels": { "ko": "기본", "en": "default", "jp": "基本", "vn": "mặc định" }
+        },
+        {
+          "value": "scaled",
+          "labels": { "ko": "시간 속도", "en": "time speed", "jp": "時間の速さ", "vn": "tốc độ thời gian" }
+        }
+      ]
+    },
+    {
+      "kind": "adapter",
+      "nativeBlock": "direction_relative_duration",
+      "function": "native-direction-relative-duration",
+      "options": [
+        {
+          "value": "default",
+          "labels": { "ko": "기본", "en": "default", "jp": "基本", "vn": "mặc định" }
+        },
+        {
+          "value": "scaled",
+          "labels": { "ko": "시간 속도", "en": "time speed", "jp": "時間の速さ", "vn": "tốc độ thời gian" }
+        }
+      ]
+    },
+    {
+      "kind": "adapter",
+      "nativeBlock": "dialog_time",
+      "function": "native-dialog-time",
+      "options": [
+        {
+          "value": "default",
+          "labels": { "ko": "기본", "en": "default", "jp": "基本", "vn": "mặc định" }
+        },
+        {
+          "value": "scaled",
+          "labels": { "ko": "시간 속도", "en": "time speed", "jp": "時間の速さ", "vn": "tốc độ thời gian" }
+        }
+      ]
+    }
+  ],
+  "functionChoices": [
+    {
+      "representative": "set-time-scale",
+      "template": {
+        "ko": "%3 의 시간 배율을 %1 %로 정하기 %2",
+        "en": "set %3 time scale to %1 % %2",
+        "jp": "%3 の時間倍率を %1 % にする %2",
+        "vn": "đặt tỷ lệ thời gian của %3 thành %1 % %2"
+      },
+      "options": [
+        {
+          "function": "set-time-scale",
+          "labels": { "ko": "모든 오브젝트", "en": "all objects", "jp": "すべてのオブジェクト", "vn": "mọi đối tượng" }
+        },
+        {
+          "function": "set-time-scale-self",
+          "labels": { "ko": "자신", "en": "self", "jp": "自分", "vn": "bản thân" }
+        },
+        {
+          "function": "set-time-scale-others",
+          "labels": { "ko": "다른 오브젝트", "en": "other objects", "jp": "ほかのオブジェクト", "vn": "đối tượng khác" }
+        }
+      ]
+    },
+    {
+      "representative": "pause-time",
+      "template": {
+        "ko": "%2 의 시간 일시정지하기 %1",
+        "en": "pause %2 time %1",
+        "jp": "%2 の時間を一時停止する %1",
+        "vn": "tạm dừng thời gian của %2 %1"
+      },
+      "options": [
+        {
+          "function": "pause-time",
+          "labels": { "ko": "모든 오브젝트", "en": "all objects", "jp": "すべてのオブジェクト", "vn": "mọi đối tượng" }
+        },
+        {
+          "function": "pause-time-self",
+          "labels": { "ko": "자신", "en": "self", "jp": "自分", "vn": "bản thân" }
+        },
+        {
+          "function": "pause-time-others",
+          "labels": { "ko": "다른 오브젝트", "en": "other objects", "jp": "ほかのオブジェクト", "vn": "đối tượng khác" }
+        }
+      ]
+    },
+    {
+      "representative": "resume-time",
+      "template": {
+        "ko": "%2 의 시간 다시 흐르게 하기 %1",
+        "en": "resume %2 time %1",
+        "jp": "%2 の時間を再開する %1",
+        "vn": "tiếp tục thời gian của %2 %1"
+      },
+      "options": [
+        {
+          "function": "resume-time",
+          "labels": { "ko": "모든 오브젝트", "en": "all objects", "jp": "すべてのオブジェクト", "vn": "mọi đối tượng" }
+        },
+        {
+          "function": "resume-time-self",
+          "labels": { "ko": "자신", "en": "self", "jp": "自分", "vn": "bản thân" }
+        },
+        {
+          "function": "resume-time-others",
+          "labels": { "ko": "다른 오브젝트", "en": "other objects", "jp": "ほかのオブジェクト", "vn": "đối tượng khác" }
+        }
+      ]
+    }
+  ]
+}

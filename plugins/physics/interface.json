@@ -1,0 +1,1223 @@
+{
+  "categories": [
+    {
+      "appearance": {
+        "blockColor": "#ff7a1a",
+        "emphasizedColor": "#ffb066",
+        "outerLine": "#d95f00",
+        "selectedColor": "#ff7a1a"
+      },
+      "icons": {
+        "block": {
+          "layers": [
+            {
+              "cx": "16",
+              "cy": "16",
+              "fill": "#d95f00",
+              "kind": "circle",
+              "r": "16",
+              "stroke": "none"
+            },
+            {
+              "d": "M16 8V19M11 14L16 20L21 14",
+              "fill": "none",
+              "kind": "path",
+              "lineCap": "round",
+              "lineJoin": "round",
+              "stroke": "#ffb066",
+              "strokeWidth": "3.5"
+            }
+          ]
+        },
+        "normal": {
+          "layers": [
+            {
+              "d": "M16 8V19M11 14L16 20L21 14",
+              "fill": "none",
+              "kind": "path",
+              "lineCap": "round",
+              "lineJoin": "round",
+              "stroke": "#ff7a1a",
+              "strokeWidth": "3.5"
+            }
+          ]
+        },
+        "selected": {
+          "layers": [
+            {
+              "d": "M16 8V19M11 14L16 20L21 14",
+              "fill": "none",
+              "kind": "path",
+              "lineCap": "round",
+              "lineJoin": "round",
+              "stroke": "#ffffff",
+              "strokeWidth": "3.5"
+            }
+          ]
+        }
+      },
+      "id": "physics",
+      "labels": {
+        "en": "Physics",
+        "jp": "物理",
+        "ko": "물리",
+        "vn": "Vật lý"
+      }
+    },
+    {
+      "appearance": {
+        "blockColor": "#3b82f6",
+        "emphasizedColor": "#c0cbff",
+        "outerLine": "#2563eb",
+        "selectedColor": "#3b82f6"
+      },
+      "icons": {
+        "block": {
+          "layers": [
+            {
+              "cx": "16",
+              "cy": "16",
+              "fill": "#2563eb",
+              "kind": "circle",
+              "r": "16",
+              "stroke": "none"
+            },
+            {
+              "fill": "none",
+              "height": "16",
+              "kind": "rect",
+              "rx": "2",
+              "stroke": "#c0cbff",
+              "strokeWidth": "3",
+              "width": "16",
+              "x": "8",
+              "y": "8"
+            }
+          ]
+        },
+        "normal": {
+          "layers": [
+            {
+              "fill": "none",
+              "height": "18",
+              "kind": "rect",
+              "rx": "2",
+              "stroke": "#3b82f6",
+              "strokeWidth": "3",
+              "width": "18",
+              "x": "7",
+              "y": "7"
+            }
+          ]
+        },
+        "selected": {
+          "layers": [
+            {
+              "fill": "none",
+              "height": "18",
+              "kind": "rect",
+              "rx": "2",
+              "stroke": "#ffffff",
+              "strokeWidth": "3",
+              "width": "18",
+              "x": "7",
+              "y": "7"
+            }
+          ]
+        }
+      },
+      "id": "collider",
+      "labels": {
+        "en": "Collider",
+        "jp": "コライダー",
+        "ko": "콜라이더",
+        "vn": "Va chạm"
+      }
+    }
+  ],
+  "summary": "사용자 흐름을 보존하며 순정 Entry 함수로 실행되는 공식 물리 패키지.",
+  "functions": [
+    {
+      "id": "set_gravity_direction",
+      "binding": "object",
+      "visibility": "public",
+      "category": "physics",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": "180"
+          },
+          "id": "gravity_direction",
+          "kind": "string"
+        }
+      ],
+      "template": [
+        {
+          "text": "중력 방향을 "
+        },
+        {
+          "input": "gravity_direction"
+        },
+        {
+          "text": " 로 설정하기"
+        }
+      ]
+    },
+    {
+      "id": "set_gravity",
+      "binding": "object",
+      "visibility": "public",
+      "category": "physics",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": "1"
+          },
+          "id": "gravity_value",
+          "kind": "string"
+        }
+      ],
+      "template": [
+        {
+          "text": "중력 배율을 "
+        },
+        {
+          "input": "gravity_value"
+        },
+        {
+          "text": " 로 설정하기"
+        }
+      ]
+    },
+    {
+      "id": "apply_force",
+      "binding": "object",
+      "visibility": "public",
+      "category": "physics",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "id": "force_x",
+          "kind": "string"
+        },
+        {
+          "default": {
+            "kind": "literal",
+            "value": "10"
+          },
+          "id": "force_y",
+          "kind": "string"
+        }
+      ],
+      "template": [
+        {
+          "text": "힘 가하기 x: "
+        },
+        {
+          "input": "force_x"
+        },
+        {
+          "text": " y: "
+        },
+        {
+          "input": "force_y"
+        }
+      ]
+    },
+    {
+      "id": "set_velocity",
+      "binding": "object",
+      "visibility": "public",
+      "category": "physics",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "id": "velocity_x",
+          "kind": "string"
+        },
+        {
+          "default": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "id": "velocity_y",
+          "kind": "string"
+        }
+      ],
+      "template": [
+        {
+          "text": "속도를 x: "
+        },
+        {
+          "input": "velocity_x"
+        },
+        {
+          "text": " y: "
+        },
+        {
+          "input": "velocity_y"
+        },
+        {
+          "text": "로 설정하기"
+        }
+      ]
+    },
+    {
+      "id": "friction",
+      "binding": "object",
+      "visibility": "public",
+      "category": "physics",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": "0.9"
+          },
+          "id": "friction_value",
+          "kind": "string"
+        }
+      ],
+      "template": [
+        {
+          "text": "마찰 계수를 "
+        },
+        {
+          "input": "friction_value"
+        },
+        {
+          "text": " 로 설정하기"
+        }
+      ]
+    },
+    {
+      "id": "make_body",
+      "binding": "object",
+      "visibility": "public",
+      "category": "physics",
+      "inputs": [],
+      "template": [
+        {
+          "text": "이 오브젝트를 물리 몸체로 만들기"
+        }
+      ]
+    },
+    {
+      "id": "make_static",
+      "binding": "object",
+      "visibility": "public",
+      "category": "physics",
+      "inputs": [],
+      "template": [
+        {
+          "text": "이 오브젝트를 정지 몸체로 만들기"
+        }
+      ]
+    },
+    {
+      "id": "get_speed",
+      "binding": "object",
+      "visibility": "public",
+      "category": "physics",
+      "inputs": [],
+      "template": [
+        {
+          "text": "이동 속도"
+        }
+      ]
+    },
+    {
+      "id": "get_gravity",
+      "binding": "object",
+      "visibility": "public",
+      "category": "physics",
+      "inputs": [],
+      "template": [
+        {
+          "text": "중력 배율"
+        }
+      ]
+    },
+    {
+      "id": "get_gravity_direction",
+      "binding": "object",
+      "visibility": "public",
+      "category": "physics",
+      "inputs": [],
+      "template": [
+        {
+          "text": "중력 방향"
+        }
+      ]
+    },
+    {
+      "id": "get_friction",
+      "binding": "object",
+      "visibility": "public",
+      "category": "physics",
+      "inputs": [],
+      "template": [
+        {
+          "text": "마찰 계수"
+        }
+      ]
+    },
+    {
+      "id": "bounce",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": "0.5"
+          },
+          "id": "bounce_value",
+          "kind": "string"
+        }
+      ],
+      "template": [
+        {
+          "text": "튕김 계수를 "
+        },
+        {
+          "input": "bounce_value"
+        },
+        {
+          "text": " 로 설정하기"
+        }
+      ]
+    },
+    {
+      "id": "collision",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [],
+      "template": [
+        {
+          "text": "무언가에 부딪혔는가"
+        }
+      ],
+      "presentation": "boolean"
+    },
+    {
+      "id": "set_collider_size",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": "100"
+          },
+          "id": "collider_width",
+          "kind": "string"
+        },
+        {
+          "default": {
+            "kind": "literal",
+            "value": "100"
+          },
+          "id": "collider_height",
+          "kind": "string"
+        }
+      ],
+      "template": [
+        {
+          "text": "콜라이더 크기를 가로 "
+        },
+        {
+          "input": "collider_width"
+        },
+        {
+          "text": " % 세로 "
+        },
+        {
+          "input": "collider_height"
+        },
+        {
+          "text": " %로 정하기"
+        }
+      ]
+    },
+    {
+      "id": "set_collider_offset",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "id": "offset_x",
+          "kind": "string"
+        },
+        {
+          "default": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "id": "offset_y",
+          "kind": "string"
+        }
+      ],
+      "template": [
+        {
+          "text": "콜라이더 위치를 가로 "
+        },
+        {
+          "input": "offset_x"
+        },
+        {
+          "text": " 세로 "
+        },
+        {
+          "input": "offset_y"
+        },
+        {
+          "text": " 만큼 옮기기"
+        }
+      ]
+    },
+    {
+      "id": "set_density",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": "1"
+          },
+          "id": "density_value",
+          "kind": "string"
+        }
+      ],
+      "template": [
+        {
+          "text": "밀도를 "
+        },
+        {
+          "input": "density_value"
+        },
+        {
+          "text": " 로 정하기"
+        }
+      ]
+    },
+    {
+      "id": "set-velocity-axis",
+      "binding": "object",
+      "visibility": "public",
+      "category": "physics",
+      "inputs": [
+        {
+          "choices": [
+            "x",
+            "y"
+          ],
+          "default": {
+            "kind": "literal",
+            "value": "x"
+          },
+          "id": "axis",
+          "kind": "choice"
+        },
+        {
+          "default": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "id": "velocity",
+          "kind": "string"
+        }
+      ],
+      "template": [
+        {
+          "input": "axis"
+        },
+        {
+          "text": " 이동 속도를 "
+        },
+        {
+          "input": "velocity"
+        },
+        {
+          "text": "로 정하기"
+        }
+      ]
+    },
+    {
+      "id": "set-physics-position",
+      "binding": "object",
+      "visibility": "public",
+      "category": "physics",
+      "inputs": [
+        {
+          "choices": [
+            "x",
+            "y"
+          ],
+          "default": {
+            "kind": "literal",
+            "value": "x"
+          },
+          "id": "axis",
+          "kind": "choice"
+        },
+        {
+          "default": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "id": "position",
+          "kind": "string"
+        }
+      ],
+      "template": [
+        {
+          "text": "물리 오브젝트의 "
+        },
+        {
+          "input": "axis"
+        },
+        {
+          "text": " 위치를 "
+        },
+        {
+          "input": "position"
+        },
+        {
+          "text": "로 정하기"
+        }
+      ]
+    },
+    {
+      "id": "get-velocity-axis",
+      "binding": "object",
+      "visibility": "public",
+      "category": "physics",
+      "inputs": [
+        {
+          "choices": [
+            "x",
+            "y"
+          ],
+          "default": {
+            "kind": "literal",
+            "value": "x"
+          },
+          "id": "axis",
+          "kind": "choice"
+        }
+      ],
+      "template": [
+        {
+          "input": "axis"
+        },
+        {
+          "text": " 이동 속도"
+        }
+      ]
+    },
+    {
+      "id": "collider-touching-object",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": ""
+          },
+          "id": "target",
+          "kind": "string",
+          "widget": "collision"
+        }
+      ],
+      "template": [
+        {
+          "input": "target"
+        },
+        {
+          "text": " 콜라이더에 닿았는가?"
+        }
+      ],
+      "presentation": "boolean"
+    },
+    {
+      "id": "collider-touching-side",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [
+        {
+          "choices": [
+            "위쪽",
+            "아래쪽",
+            "오른쪽",
+            "왼쪽"
+          ],
+          "default": {
+            "kind": "literal",
+            "value": "위쪽"
+          },
+          "id": "side",
+          "kind": "choice"
+        }
+      ],
+      "template": [
+        {
+          "text": "콜라이더의 "
+        },
+        {
+          "input": "side"
+        },
+        {
+          "text": " 면이 닿았는가?"
+        }
+      ],
+      "presentation": "boolean"
+    },
+    {
+      "id": "collider-contact-object",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": "1"
+          },
+          "id": "index",
+          "kind": "string"
+        }
+      ],
+      "template": [
+        {
+          "input": "index"
+        },
+        {
+          "text": "번째 닿은 오브젝트"
+        }
+      ]
+    },
+    {
+      "id": "collider-contact-count",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [],
+      "template": [
+        {
+          "text": "이 콜라이더에 닿은 개수"
+        }
+      ]
+    },
+    {
+      "id": "collider-contact-direction",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": "1"
+          },
+          "id": "index",
+          "kind": "string"
+        },
+        {
+          "choices": [
+            "각도",
+            "x",
+            "y"
+          ],
+          "default": {
+            "kind": "literal",
+            "value": "각도"
+          },
+          "id": "component",
+          "kind": "choice"
+        }
+      ],
+      "template": [
+        {
+          "input": "index"
+        },
+        {
+          "text": "번째 충돌에서 벗어나는 "
+        },
+        {
+          "input": "component"
+        }
+      ]
+    },
+    {
+      "id": "collider-side-contact-direction",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [
+        {
+          "choices": [
+            "위쪽",
+            "아래쪽",
+            "오른쪽",
+            "왼쪽"
+          ],
+          "default": {
+            "kind": "literal",
+            "value": "위쪽"
+          },
+          "id": "side",
+          "kind": "choice"
+        },
+        {
+          "default": {
+            "kind": "literal",
+            "value": "1"
+          },
+          "id": "index",
+          "kind": "string"
+        },
+        {
+          "choices": [
+            "각도",
+            "x",
+            "y"
+          ],
+          "default": {
+            "kind": "literal",
+            "value": "각도"
+          },
+          "id": "component",
+          "kind": "choice"
+        }
+      ],
+      "template": [
+        {
+          "text": "콜라이더의 "
+        },
+        {
+          "input": "side"
+        },
+        {
+          "text": " 면에 닿은 "
+        },
+        {
+          "input": "index"
+        },
+        {
+          "text": "번째 충돌에서 벗어나는 "
+        },
+        {
+          "input": "component"
+        }
+      ]
+    },
+    {
+      "id": "collider-raycast-hit",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "id": "x",
+          "kind": "string"
+        },
+        {
+          "default": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "id": "y",
+          "kind": "string"
+        },
+        {
+          "default": {
+            "kind": "literal",
+            "value": "90"
+          },
+          "id": "direction",
+          "kind": "string"
+        },
+        {
+          "default": {
+            "kind": "literal",
+            "value": "100"
+          },
+          "id": "distance",
+          "kind": "string"
+        }
+      ],
+      "template": [
+        {
+          "text": "("
+        },
+        {
+          "input": "x"
+        },
+        {
+          "text": ", "
+        },
+        {
+          "input": "y"
+        },
+        {
+          "text": ") 위치에서 "
+        },
+        {
+          "input": "direction"
+        },
+        {
+          "text": " 방향으로 "
+        },
+        {
+          "input": "distance"
+        },
+        {
+          "text": "만큼 쏜 광선이 닿았는가?"
+        }
+      ],
+      "presentation": "boolean"
+    },
+    {
+      "id": "collider-raycast-result",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "id": "x",
+          "kind": "string"
+        },
+        {
+          "default": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "id": "y",
+          "kind": "string"
+        },
+        {
+          "default": {
+            "kind": "literal",
+            "value": "90"
+          },
+          "id": "direction",
+          "kind": "string"
+        },
+        {
+          "default": {
+            "kind": "literal",
+            "value": "100"
+          },
+          "id": "distance",
+          "kind": "string"
+        },
+        {
+          "choices": [
+            "오브젝트",
+            "거리",
+            "x 좌표",
+            "y 좌표",
+            "면 각도",
+            "면 x",
+            "면 y"
+          ],
+          "default": {
+            "kind": "literal",
+            "value": "오브젝트"
+          },
+          "id": "result",
+          "kind": "choice"
+        }
+      ],
+      "template": [
+        {
+          "text": "("
+        },
+        {
+          "input": "x"
+        },
+        {
+          "text": ", "
+        },
+        {
+          "input": "y"
+        },
+        {
+          "text": ") 위치에서 "
+        },
+        {
+          "input": "direction"
+        },
+        {
+          "text": " 방향으로 "
+        },
+        {
+          "input": "distance"
+        },
+        {
+          "text": "만큼 쏜 광선의 첫 충돌 "
+        },
+        {
+          "input": "result"
+        }
+      ]
+    },
+    {
+      "id": "add-collider",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [
+        {
+          "choices": [
+            "사각",
+            "원형",
+            "커스텀"
+          ],
+          "default": {
+            "kind": "literal",
+            "value": "사각"
+          },
+          "id": "shape",
+          "kind": "choice"
+        },
+        {
+          "choices": [
+            "충돌",
+            "트리거"
+          ],
+          "default": {
+            "kind": "literal",
+            "value": "충돌"
+          },
+          "id": "response",
+          "kind": "choice"
+        },
+        {
+          "default": {
+            "kind": "literal",
+            "value": ""
+          },
+          "id": "shape-data",
+          "kind": "string",
+          "widget": "hidden"
+        }
+      ],
+      "template": [
+        {
+          "text": "이 오브젝트에 "
+        },
+        {
+          "input": "shape"
+        },
+        {
+          "input": "response"
+        },
+        {
+          "text": " 콜라이더 추가"
+        },
+        {
+          "input": "shape-data"
+        }
+      ]
+    },
+    {
+      "id": "collider-fix-angle",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [
+        {
+          "default": {
+            "kind": "literal",
+            "value": "0"
+          },
+          "id": "angle",
+          "kind": "string"
+        }
+      ],
+      "template": [
+        {
+          "text": "콜라이더 방향을 "
+        },
+        {
+          "input": "angle"
+        },
+        {
+          "text": "도로 고정하기"
+        }
+      ]
+    },
+    {
+      "id": "collider-follow-angle",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [],
+      "template": [
+        {
+          "text": "콜라이더 방향을 오브젝트 방향에 맞추기"
+        }
+      ]
+    },
+    {
+      "id": "collider-disable",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [],
+      "template": [
+        {
+          "text": "콜라이더 비활성화하기"
+        }
+      ]
+    },
+    {
+      "id": "collider-enable",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [],
+      "template": [
+        {
+          "text": "콜라이더 활성화하기"
+        }
+      ]
+    },
+    {
+      "id": "collider-fit-picture",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [],
+      "template": [
+        {
+          "text": "콜라이더 크기 동기화하기"
+        }
+      ]
+    },
+    {
+      "id": "collider-one-way",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [],
+      "template": [
+        {
+          "text": "콜라이더를 한쪽 통과로 바꾸기"
+        }
+      ]
+    },
+    {
+      "id": "collider-step-assist",
+      "binding": "object",
+      "visibility": "public",
+      "category": "collider",
+      "inputs": [
+        {
+          "choices": [
+            "좌우",
+            "상하"
+          ],
+          "default": {
+            "kind": "literal",
+            "value": "좌우"
+          },
+          "id": "side",
+          "kind": "choice"
+        },
+        {
+          "default": {
+            "kind": "literal",
+            "value": "8"
+          },
+          "id": "amount",
+          "kind": "string"
+        }
+      ],
+      "template": [
+        {
+          "input": "side"
+        },
+        {
+          "text": " 턱 넘기 범위를 "
+        },
+        {
+          "input": "amount"
+        },
+        {
+          "text": "로 정하기"
+        }
+      ]
+    }
+  ],
+  "resources": {
+    "org.entryroot.foundation.authored-data": {
+      "bindings": [
+        {
+          "collection": "collider-paths",
+          "function": "add-collider",
+          "index": "1",
+          "input": "shape-data"
+        }
+      ],
+      "collections": [
+        {
+          "id": "collider-paths",
+          "labels": {
+            "ko": "콜라이더 윤곽"
+          }
+        }
+      ]
+    },
+    "org.entryroot.foundation.editor-surface": {
+      "contributions": [
+        {
+          "iconPath": "M3 3h12v12H3z M6 6l6 6M12 6l-6 6",
+          "id": "collider-path-editor",
+          "labels": {
+            "en": "Collider",
+            "ko": "콜라이더"
+          },
+          "slot": "entry.playground.picture.native-painter"
+        }
+      ],
+      "ui": {
+        "assets": [],
+        "programChunks": [
+          "(()=>{var le=Object.freeze({maxContours:64,maxSegments:1024,maxFlattenedPoints:16384,maxDepth:16}),Tt=\"entryroot.collider-path/1\",M=1e-9;function D(t){let e=new TypeError(t);throw e.code=t,e}function lt(t,e=\"COLLIDER_PATH_NUMBER_INVALID\"){return(typeof t!=\"number\"||!Number.isFinite(t))&&D(e),t}function z(t){return(!t||typeof t!=\"object\"||Array.isArray(t)||Object.keys(t).length!==2||!Object.hasOwn(t,\"x\")||!Object.hasOwn(t,\"y\"))&&D(\"COLLIDER_PATH_POINT_INVALID\"),Object.freeze({x:lt(t.x),y:lt(t.y)})}function B(t,e,n=M){return Math.abs(t.x-e.x)<=n&&Math.abs(t.y-e.y)<=n}function ue(t){return(!t||typeof t!=\"object\"||Array.isArray(t)||![\"line\",\"cubic\"].includes(t.kind))&&D(\"COLLIDER_PATH_SEGMENT_INVALID\"),t.kind===\"line\"?((Object.keys(t).length!==2||!Object.hasOwn(t,\"to\"))&&D(\"COLLIDER_PATH_SEGMENT_INVALID\"),Object.freeze({kind:\"line\",to:z(t.to)})):((Object.keys(t).length!==4||![\"c1\",\"c2\",\"to\"].every(e=>Object.hasOwn(t,e)))&&D(\"COLLIDER_PATH_SEGMENT_INVALID\"),Object.freeze({kind:\"cubic\",c1:z(t.c1),c2:z(t.c2),to:z(t.to)}))}function St(t={}){let e={...le,...t.limits||{}};for(let[n,o]of Object.entries(e))(!Number.isInteger(o)||o<1)&&D(`COLLIDER_PATH_LIMIT_INVALID:${n}`);return e}function w(t,e={}){let n=St(e);(!t||typeof t!=\"object\"||Array.isArray(t)||Object.keys(t).length!==5||t.schema!==Tt||typeof t.id!=\"string\"||!/^[a-z][a-z0-9_-]{0,63}$/.test(t.id)||typeof t.name!=\"string\"||!t.name.trim()||t.name.length>40||t.fillRule!==\"evenodd\"||!Array.isArray(t.contours)||!t.contours.length||t.contours.length>n.maxContours)&&D(\"COLLIDER_PATH_DOCUMENT_INVALID\");let o=0,r=t.contours.map(c=>{(!c||typeof c!=\"object\"||Array.isArray(c)||Object.keys(c).length!==3||c.closed!==!0||!Array.isArray(c.segments)||c.segments.length<2)&&D(\"COLLIDER_PATH_CONTOUR_INVALID\"),o+=c.segments.length,o>n.maxSegments&&D(\"COLLIDER_PATH_SEGMENT_LIMIT\");let a=z(c.start),s=c.segments.map(ue);return B(s.at(-1).to,a)||D(\"COLLIDER_PATH_CONTOUR_OPEN\"),Object.freeze({start:a,segments:Object.freeze(s),closed:!0})});return Object.freeze({schema:Tt,id:t.id,name:t.name,fillRule:\"evenodd\",contours:Object.freeze(r)})}function bt(t,e,n){let o=n.x-e.x,r=n.y-e.y,c=o*o+r*r;if(c<=M){let s=t.x-e.x,l=t.y-e.y;return s*s+l*l}let a=r*t.x-o*t.y+n.x*e.y-n.y*e.x;return a*a/c}function G(t,e){return{x:(t.x+e.x)/2,y:(t.y+e.y)/2}}function ut(t,e,n,o,r,c,a,s){if(Math.max(bt(e,t,o),bt(n,t,o))<=r||c>=a){s.push({x:o.x,y:o.y});return}let i=G(t,e),f=G(e,n),u=G(n,o),h=G(i,f),y=G(f,u),d=G(h,y);ut(t,i,h,d,r,c+1,a,s),ut(d,y,u,o,r,c+1,a,s)}function W(t,e={}){let n=w(t,e),o=St(e),r=e.tolerance===void 0?.25:lt(e.tolerance,\"COLLIDER_PATH_TOLERANCE_INVALID\");r<=0&&D(\"COLLIDER_PATH_TOLERANCE_INVALID\");let c=[],a=0;for(let s of n.contours){let l=[{x:s.start.x,y:s.start.y}],i=s.start;for(let u of s.segments)u.kind===\"line\"?l.push({x:u.to.x,y:u.to.y}):ut(i,u.c1,u.c2,u.to,r*r,0,o.maxDepth,l),i=u.to,a+l.length>o.maxFlattenedPoints&&D(\"COLLIDER_PATH_FLATTENED_POINT_LIMIT\");B(l[0],l.at(-1))||l.push({...l[0]});let f=l.filter((u,h)=>h===0||!B(u,l[h-1]));f.length<4&&D(\"COLLIDER_PATH_CONTOUR_DEGENERATE\"),a+=f.length,c.push(f)}return he(c),Object.freeze(c.map(s=>Object.freeze(s.map(l=>Object.freeze(l)))))}function J(t,e,n){return(e.x-t.x)*(n.y-t.y)-(e.y-t.y)*(n.x-t.x)}function Z(t,e,n){return t>=Math.min(e,n)-M&&t<=Math.max(e,n)+M}function fe(t,e,n,o){let r=J(t,e,n),c=J(t,e,o),a=J(n,o,t),s=J(n,o,e);if((r>M&&c<-M||r<-M&&c>M)&&(a>M&&s<-M||a<-M&&s>M))return!0;let l=(i,f,u)=>Math.abs(J(i,f,u))<=M&&Z(u.x,i.x,f.x)&&Z(u.y,i.y,f.y);return l(t,e,n)||l(t,e,o)||l(n,o,t)||l(n,o,e)}function he(t){let e=[];t.forEach((n,o)=>{for(let r=0;r<n.length-1;r+=1)e.push({contourIndex:o,index:r,count:n.length-1,a:n[r],b:n[r+1]})});for(let n=0;n<e.length;n+=1)for(let o=n+1;o<e.length;o+=1){let r=e[n],c=e[o];if(r.contourIndex===c.contourIndex){let a=Math.abs(r.index-c.index);if(a===1||a===r.count-1)continue}fe(r.a,r.b,c.a,c.b)&&D(\"COLLIDER_PATH_SELF_INTERSECTION\")}}function F(t,e){let n=t.b.y-t.a.y;return Math.abs(n)<=M?Math.min(t.a.x,t.b.x):t.a.x+(e-t.a.y)*(t.b.x-t.a.x)/n}function de(t){let e=t.filter((n,o)=>o===0||!B(n,t[o-1]));return e.length>1&&B(e[0],e.at(-1))&&e.pop(),e}function Q(t){let e=0;for(let n=0;n<t.length;n+=1){let o=t[(n+1)%t.length];e+=t[n].x*o.y-o.x*t[n].y}return e/2}function ft(t,e={}){(!Array.isArray(t)||!t.length)&&D(\"COLLIDER_PATH_FLATTENED_INVALID\");let n=e.merge===!0,o=[],r=new Set;for(let i of t){(!Array.isArray(i)||i.length<4||!B(i[0],i.at(-1)))&&D(\"COLLIDER_PATH_FLATTENED_INVALID\");for(let f=0;f<i.length-1;f+=1){let u=z(i[f]),h=z(i[f+1]);r.add(u.y),r.add(h.y),Math.abs(u.y-h.y)>M&&o.push({a:u,b:h})}}let c=[...r].sort((i,f)=>i-f),a=[],s=(i,f,u,h)=>{let y=de([{x:F(i,u),y:u},{x:F(f,u),y:u},{x:F(f,h),y:h},{x:F(i,h),y:h}]);y.length>=3&&Math.abs(Q(y))>M&&a.push(Object.freeze(y.map(d=>Object.freeze(d))))},l=new Map;for(let i=0;i<c.length-1;i+=1){let f=c[i],u=c[i+1];if(u-f<=M)continue;let h=(f+u)/2,y=o.filter(x=>h>Math.min(x.a.y,x.b.y)&&h<Math.max(x.a.y,x.b.y)).sort((x,E)=>F(x,h)-F(E,h));y.length%2&&D(\"COLLIDER_PATH_FILL_AMBIGUOUS\");let d=new Map;for(let x=0;x<y.length;x+=2){let E=y[x],O=y[x+1];if(!n){s(E,O,f,u);continue}let A=`${o.indexOf(E)}:${o.indexOf(O)}`,T=l.get(A);T&&Math.abs(T.y1-f)<=M?(T.y1=u,l.delete(A),d.set(A,T)):d.set(A,{left:E,right:O,y0:f,y1:u})}for(let x of l.values())s(x.left,x.right,x.y0,x.y1);l=d}for(let i of l.values())s(i.left,i.right,i.y0,i.y1);return a.length||D(\"COLLIDER_PATH_AREA_EMPTY\"),Object.freeze(a)}function Rt(t,e){let n=z(t),o=!1;for(let r of e)for(let c=0;c<r.length-1;c+=1){let a=r[c],s=r[c+1];if(Math.abs(J(a,s,n))<=M&&Z(n.x,a.x,s.x)&&Z(n.y,a.y,s.y))return!0;a.y>n.y!=s.y>n.y&&n.x<(s.x-a.x)*(n.y-a.y)/(s.y-a.y)+a.x&&(o=!o)}return o}var pe=\"entryroot.collider-path/1\",X=t=>{throw new TypeError(t)},me=t=>typeof t==\"number\"&&Number.isFinite(t),Pt=t=>Array.isArray(t)&&t.length===2&&t.every(me),tt=t=>Math.abs(t[0])<1e-9&&Math.abs(t[1])<1e-9,Y=Object.freeze({fillColor:Object.freeze([79/255,128/255,1,.18]),strokeColor:\"#4f80ff\",strokeWidth:3});function wt(t,e){(!Number.isInteger(t)||t<1||t>8192||!Number.isInteger(e)||e<1||e>8192)&&X(\"COLLIDER_PATH_PAPER_SIZE_INVALID\")}function ht(t,e,n){return[t.x+e/2,n/2-t.y]}function v(t,e,n){return{x:t[0]-e/2,y:n/2-t[1]}}function ye(t){return Pt(t)?{anchor:t,incoming:[0,0],outgoing:[0,0]}:((!Array.isArray(t)||t.length!==3||!t.every(Pt))&&X(\"COLLIDER_PATH_PAPER_SEGMENT_INVALID\"),{anchor:t[0],incoming:t[1],outgoing:t[2]})}function et(t,e,n){wt(e,n);let r=w(t).contours.map(c=>{c.segments.length<3&&X(\"COLLIDER_PATH_PAPER_CONTOUR_DEGENERATE\");let a=[],s=c.start;for(let l of c.segments)a.push({anchor:ht(s,e,n),incoming:[0,0],outgoing:[0,0]}),s=l.to;return c.segments.forEach((l,i)=>{if(l.kind!==\"cubic\")return;let f=a[i].anchor,u=a[(i+1)%a.length].anchor,h=ht(l.c1,e,n),y=ht(l.c2,e,n);a[i].outgoing=[h[0]-f[0],h[1]-f[1]],a[(i+1)%a.length].incoming=[y[0]-u[0],y[1]-u[1]]}),[\"Path\",{applyMatrix:!0,segments:a.map(l=>tt(l.incoming)&&tt(l.outgoing)?l.anchor:[l.anchor,l.incoming,l.outgoing]),closed:!0,fillColor:[...Y.fillColor],strokeColor:Y.strokeColor,strokeWidth:Y.strokeWidth}]});return JSON.stringify([\"Layer\",{applyMatrix:!0,children:r}])}function jt(t,e,n,o){wt(n,o);let r=w(e),c;try{c=JSON.parse(t)}catch{X(\"COLLIDER_PATH_PAPER_JSON_INVALID\")}(!Array.isArray(c)||c.length!==2||c[0]!==\"Layer\"||!Array.isArray(c[1]?.children)||!c[1].children.length||c[1].children.length>64)&&X(\"COLLIDER_PATH_PAPER_LAYER_INVALID\");let a=c[1].children.map(s=>{(!Array.isArray(s)||s.length!==2||s[0]!==\"Path\"||s[1]?.closed!==!0||!Array.isArray(s[1].segments)||s[1].segments.length<3||s[1].segments.length>1024||s[1].matrix)&&X(\"COLLIDER_PATH_PAPER_ITEM_INVALID\");let l=s[1].segments.map(ye),i=l.map((f,u)=>{let h=l[(u+1)%l.length],y=v(h.anchor,n,o);return tt(f.outgoing)&&tt(h.incoming)?{kind:\"line\",to:y}:{kind:\"cubic\",c1:v([f.anchor[0]+f.outgoing[0],f.anchor[1]+f.outgoing[1]],n,o),c2:v([h.anchor[0]+h.incoming[0],h.anchor[1]+h.incoming[1]],n,o),to:y}});return{start:v(l[0].anchor,n,o),segments:i,closed:!0}});return w({schema:pe,id:r.id,name:r.name,fillRule:r.fillRule,contours:a})}var Vt=\"entryroot.collider-pieces/1\",Ht=\"entryroot.collider-pieces/2\",ot=\"entryroot.collider-pieces/3\",dt=8,xe=32,U=262144,S=1e-9,zt=\"sdf/1\",Ee=128,mt=6;function L(t){throw new TypeError(t)}function ge(t){return(!t||typeof t!=\"object\"||Array.isArray(t)||Object.keys(t).length!==2||!Number.isFinite(t.x)||!Number.isFinite(t.y))&&L(\"COLLIDER_PIECE_POINT_INVALID\"),Object.freeze({x:t.x,y:t.y})}function Ie(t,e,n){return(e.x-t.x)*(n.y-t.y)-(e.y-t.y)*(n.x-t.x)}function gt(t){(!Array.isArray(t)||![3,4].includes(t.length))&&L(\"COLLIDER_PIECE_VERTEX_COUNT\");let e=t.map(ge),n=Q(e);(!Number.isFinite(n)||Math.abs(n)<=S)&&L(\"COLLIDER_PIECE_AREA_EMPTY\");let o=0;for(let r=0;r<e.length;r+=1){let c=Ie(e[r],e[(r+1)%e.length],e[(r+2)%e.length]);if(Number.isFinite(c)||L(\"COLLIDER_PIECE_NUMBER_INVALID\"),Math.abs(c)<=S)continue;let a=Math.sign(c);o&&o!==a&&L(\"COLLIDER_PIECE_NOT_CONVEX\"),o=a}return Object.freeze(e)}function N(t){let e=String(t===0?0:t);if(!/[eE]/.test(e))return e;let[n,o]=e.toLowerCase().split(\"e\"),r=n.startsWith(\"-\"),c=r?n.slice(1):n,a=c.indexOf(\".\"),s=(a<0?c.length:a)+Number(o),l=c.replace(\".\",\"\"),i=s<=0?`0.${\"0\".repeat(-s)}${l}`:s>=l.length?`${l}${\"0\".repeat(s-l.length)}`:`${l.slice(0,s)}.${l.slice(s)}`;return`${r?\"-\":\"\"}${i}`}function Ut(t){return(!t||typeof t!=\"object\"||Array.isArray(t)||!Number.isFinite(t.width)||!Number.isFinite(t.height)||t.width<=0||t.height<=0||t.width>8192||t.height>8192)&&L(\"COLLIDER_PIECE_SOURCE_SIZE_INVALID\"),Object.freeze({width:t.width,height:t.height})}function It(t){return t[0]===Vt?{countIndex:1,sourceSize:null}:((![Ht,ot].includes(t[0])||!/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(t[1]||\"\")||!/^(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(t[2]||\"\"))&&L(\"COLLIDER_PIECE_PACKET_INVALID\"),{countIndex:3,sourceSize:Ut({width:Number(t[1]),height:Number(t[2])})})}var Gt=[64,80,96,Ee],Le=.5;function Ft(t){let e=t.flat(),n=a=>Math.min(...e.map(s=>s[a])),o=a=>Math.max(...e.map(s=>s[a])),r=t.flatMap(a=>a.slice(1).map((s,l)=>[a[l],s])),c=(a,s)=>{let l=1/0;for(let[i,f]of r){let u=f.x-i.x,h=f.y-i.y,y=u*u+h*h,d=y>0?Math.max(0,Math.min(1,((a-i.x)*u+(s-i.y)*h)/y)):0,x=a-(i.x+d*u),E=s-(i.y+d*h);l=Math.min(l,x*x+E*E)}return Math.sqrt(l)*(Rt({x:a,y:s},t)?-1:1)};return{minX:n(\"x\"),maxX:o(\"x\"),minY:n(\"y\"),maxY:o(\"y\"),extent:Math.max(o(\"x\")-n(\"x\"),o(\"y\")-n(\"y\")),exact:c}}function _e(t,e){let n=t.extent*.25,o=f=>Math.round(f*1e3)/1e3,r=o(t.minX-n),c=o(t.minY-n),a=Math.max(.001,o(t.extent*1.5/e)),s=Math.ceil((t.maxX+n-r)/a)+1,l=Math.ceil((t.maxY+n-c)/a)+1,i=new Array(s*l);for(let f=0;f<l;f+=1)for(let u=0;u<s;u+=1)i[f*s+u]=Math.max(-99999,Math.min(999999,Math.round(t.exact(r+u*a,c+f*a)*10)));return{x0:r,y0:c,step:a,nx:s,ny:l,tenths:i}}function Oe(t,e){let{x0:n,y0:o,step:r,nx:c,ny:a,tenths:s}=e,l=[];for(let i=0;i<a-1;i+=1)for(let f=0;f<c-1;f+=1){let u=[s[i*c+f],s[i*c+f+1],s[(i+1)*c+f],s[(i+1)*c+f+1]];if(Math.min(...u.map(Math.abs))>r*20)continue;let h=(u[0]+u[1]+u[2]+u[3])/40;l.push(Math.abs(h-t.exact(n+(f+.5)*r,o+(i+.5)*r)))}return l.sort((i,f)=>i-f),l.length?l[Math.floor(.95*(l.length-1))]:0}function Ce(t,e=null){let n=Ft(t),o=null;for(let u of e===null?Gt:[e])if(o=_e(n,u),e!==null||Oe(n,o)<=Le)break;let{x0:r,y0:c,step:a,nx:s,ny:l,tenths:i}=o,f=[];for(let u=0;u<l;u+=1){let h=\"\";for(let y=0;y<s;y+=1){let d=i[u*s+y];h+=d<0?`-${String(-d).padStart(mt-1,\"0\")}`:String(d).padStart(mt,\"0\")}f.push(h)}return[zt,String(s),String(l),N(r),N(c),N(a),...f].join(\";\")}function Ae(t,e){let n=Number(e.split(\";\")[5]),o=Math.round(Ft(t).extent*1.5/n);return Gt.includes(o)?o:null}function Me(t){let e=r=>Q(r)<0?-1:1,n=(r,c)=>r.map((a,s)=>{let l=r[(s+1)%r.length],i=l.x-a.x,f=l.y-a.y,u=Math.sqrt(i*i+f*f);return{a,b:l,dx:i,dy:f,length:u,ux:i/u,uy:f/u,nx:c*f/u,ny:-c*i/u}}),o=t.map(r=>({piece:r,o:e(r),edges:n(r,e(r))}));return o.map(({o:r,edges:c},a)=>({o:r,edges:c.map(s=>{let l=[[0,1]],i=(f,u)=>{u<=f+S||(l=l.flatMap(([h,y])=>{if(u<=h+S||f>=y-S)return[[h,y]];let d=[];return f>h+S&&d.push([h,f]),u<y-S&&d.push([u,y]),d}))};for(let[f,u]of o.entries()){if(f===a)continue;for(let d of u.edges){if(Math.abs(s.ux*d.uy-s.uy*d.ux)>1e-6)continue;let x=s.nx*d.nx+s.ny*d.ny;if(x>-1+1e-6&&!(x>0&&f<a)||Math.abs(s.ux*(d.a.y-s.a.y)-s.uy*(d.a.x-s.a.x))>1e-6)continue;let E=((d.a.x-s.a.x)*s.ux+(d.a.y-s.a.y)*s.uy)/s.length,O=((d.b.x-s.a.x)*s.ux+(d.b.y-s.a.y)*s.uy)/s.length;i(Math.max(0,Math.min(E,O)),Math.min(1,Math.max(E,O)))}let h=0,y=1;for(let d of u.edges){let x=(s.a.x-d.a.x)*d.nx+(s.a.y-d.a.y)*d.ny,E=(s.b.x-d.a.x)*d.nx+(s.b.y-d.a.y)*d.ny;if(x>=-S&&E>=-S){h=1,y=0;break}if(x<-S&&E<-S)continue;let O=x/(x-E);x>=-S?h=Math.max(h,O):y=Math.min(y,O)}y>h+S&&i(h,y)}return{edge:s,spans:l}})}))}var Lt=\"outline/1\",nt=4,$t=1e6,kt=1e-5,De=1e-5;function Ne(t){let e=i=>Math.round(i*$t)/$t,n=[],o=i=>{let f=n.findIndex(u=>Math.abs(u.x-i.x)<=kt&&Math.abs(u.y-i.y)<=kt);return f<0&&(f=n.push(i)-1),f},r=[];for(let{o:i,edges:f}of Me(t))for(let{edge:u,spans:h}of f)for(let[y,d]of h){let x=o({x:e(u.a.x+u.dx*y),y:e(u.a.y+u.dy*y)}),E=o({x:e(u.a.x+u.dx*d),y:e(u.a.y+u.dy*d)});x!==E&&r.push(i>0?{from:x,to:E}:{from:E,to:x})}let c=i=>({x:n[i.to].x-n[i.from].x,y:n[i.to].y-n[i.from].y}),a=new Map;for(let i of r)a.has(i.from)||a.set(i.from,[]),a.get(i.from).push(i);let s=new Set,l=[];for(let i of r){if(s.has(i))continue;let f=[];for(let y=i;y;){s.add(y),f.push(y);let d=c(y),x=null,E=-1/0;for(let O of a.get(y.to)||[]){if(s.has(O))continue;let A=c(O),T=Math.atan2(d.x*A.y-d.y*A.x,d.x*A.x+d.y*A.y);T>E&&(x=O,E=T)}y=x}if(f.at(-1).to!==f[0].from)return null;let u=(y,d)=>{let x=c(y),E=c(d);return x.x*E.x+x.y*E.y>0&&Math.abs(x.x*E.y-x.y*E.x)<=De*Math.sqrt((x.x*x.x+x.y*x.y)*(E.x*E.x+E.y*E.y))},h=[];for(let y of f){let d=h.at(-1);d&&u(d,y)?d.to=y.to:h.push({...y})}if(h.length>1&&u(h.at(-1),h[0])&&(h[0].from=h.pop().from),h.length<3)return null;l.push(h.map(y=>[n[y.from],n[y.to]]))}return l.length?l:null}function Te(t){let e=Ne(t);if(e===null)return null;let n=e.flatMap(s=>s.map(([l,i],f)=>{let u=s[(f+s.length-1)%s.length][0],h=i.x-l.x,y=i.y-l.y,d=Math.sqrt(h*h+y*y),x=(l.x-u.x)*y-(l.y-u.y)*h>1e-9?1:0;return[l.x,l.y,i.x,i.y,y/d,-h/d,Math.min(l.x,i.x),Math.max(l.x,i.x),Math.min(l.y,i.y),Math.max(l.y,i.y),x,0]})),o=n.length,r=Math.ceil(o/nt),c=5+6*r,a=[];for(let s=0;s<r;s+=1){let l=n.slice(s*nt,(s+1)*nt);a.push(Math.min(...l.map(i=>i[6])),Math.max(...l.map(i=>i[7])),Math.min(...l.map(i=>i[8])),Math.max(...l.map(i=>i[9])),c+s*nt*12,l.length)}return[Lt,...[o,r,5,c,...a,...n.flat()].map(N)].join(\";\")}function Jt(t,e){let n=Te(e),o=n===null?t:`${t};${n}`;return new TextEncoder().encode(o).length>U?t:o}function rt(t){let e=t.indexOf(`;${Lt};`);return e>=0?{pieces:t.slice(0,e),distance:null,outline:t.slice(e+1)}:{...be(t),outline:null}}function be(t){let e=t.indexOf(`;${zt};`);if(e<0)return{pieces:t,distance:null};let n=t.slice(e+1),o=n.split(\";\"),r=Number(o[1]),c=Number(o[2]);return(!Number.isSafeInteger(r)||!Number.isSafeInteger(c)||r<2||c<2||o.length!==6+c||![o[3],o[4],o[5]].every(a=>/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(a))||!(Number(o[5])>0)||o.slice(6).some(a=>a.length!==r*mt||!/^[-0-9]+$/.test(a)))&&L(\"COLLIDER_DISTANCE_INVALID\"),{pieces:t.slice(0,e),distance:n}}function _t(t,e=null,n=void 0){(!Array.isArray(t)||!t.length)&&L(\"COLLIDER_PIECES_INVALID\"),n??=!!(e&&t.length>=xe);let o=e===null?null:Ut(e);n&&!o&&L(\"COLLIDER_PIECE_SOURCE_SIZE_INVALID\");let r=o?[n?ot:Ht,N(o.width),N(o.height),String(t.length+(n?Math.ceil(t.length/dt):0))]:[Vt,String(t.length)];for(let a=0;a<t.length;a+=n?dt:1){let s=t.slice(a,a+(n?dt:1)).map(gt),l=s.map(i=>[String(i.length),...i.flatMap(f=>[N(f.x),N(f.y)])]);if(n){let i=s.flat(),f=[Math.min(...i.map(y=>y.y)),Math.max(...i.map(y=>y.y))],u=Math.max(...i.map(y=>Math.abs(y.x))),h=l.flat().join(\";\").length+(a+s.length<t.length?1:0);r.push(\"0\",String(s.length),String(h),...f.map(N),N(u))}for(let i of l)r.push(...i)}let c=r.join(\";\");return new TextEncoder().encode(c).length>U&&L(\"COLLIDER_PIECE_PACKET_LIMIT\"),c}var Se=\";set/\",Re=\";set/1;\",yt=\";set/2;\",Bt=4800,Pe=4400,we=480,je=1440,$e=12,ke=/^shape:([^:|;]+):(\\d+)\\/(\\d+):/,st=t=>{let e=t.indexOf(Se),n=t.indexOf(\"|\");return t.startsWith(\"{\")||n>=0&&n<e?-1:e},it=t=>{let e=st(t);if(e<0)return t;let n=t.indexOf(\"|\",e);return t.slice(0,e)+(n<0?\"\":t.slice(n))},K=t=>it(t).split(\"|\",1)[0];function Wt(t){let e=typeof t?.[0]==\"string\"?t[0]:null,n=[];for(let c of(t||[]).slice(1)){let a=typeof c==\"string\"?ke.exec(c):null;a&&n.push({picture:a[1],index:Number(a[2]),total:Number(a[3]),document:c.slice(a[0].length)})}let o=e===null?-1:st(e),r=o>=0&&e.startsWith(yt,o)?Number(e.slice(o+yt.length).split(\";\",5)[4]):1;return{common:e===null?null:it(e),scope:o>=0?\"shape\":\"object\",shapes:n,...r>1?{group:r}:{}}}function ct(t,e){let n=new Set(e);return(t.length&&!t.some(c=>n.has(c.picture))&&t.every(c=>c.total===e.length)?t.map(c=>({...c,picture:e[c.index-1]})):t).map(c=>n.has(c.picture)?{...c,index:e.indexOf(c.picture)+1,total:e.length}:c)}function Xt(t){let{pieces:e,outline:n}=rt(t),o=Ot(e),{sourceSize:r}=It(e.split(\";\")),c=[],a=[],s=9;for(let E=0;E<o.length;E+=8){let O=o.slice(E,E+8),A=O.flat(),T=A.map(P=>P.x),j=A.map(P=>P.y);a.push(...[Math.min(...T),Math.max(...T),Math.min(...j),Math.max(...j),s,O.length].map(N));for(let P of O)c.push(String(P.length),...P.flatMap(p=>[N(p.x),N(p.y)])),s+=1+P.length*2}let l=o.flat(),i=n?.split(\";\")??[],f=i.length===5+6*Number(i[2])+12*Number(i[1]),u=[\"0\",N(s),N(Math.max(...l.map(E=>Math.abs(E.x)))),N(Math.max(...l.map(E=>Math.abs(E.y)))),String(o.length),N(r?.width??0),N(r?.height??0),\"0\",...c,...a,f?\"1\":\"0\",...f?i.slice(1):[]],h=Math.min(8,Math.max(1,Math.floor((o.length+2)/3))),y=Math.min(...l.map(E=>E.x))-.01,d=(Math.max(...l.map(E=>E.x))+.01-y)/h,x=o.reduce((E,O)=>{let A=O.map(P=>P.x),T=Math.max(0,Math.floor((Math.min(...A)-y)/d)-1),j=Math.min(h-1,Math.floor((Math.max(...A)-y)/d)+1);return E+Math.max(1,j-T+1)},0);return{text:u.join(\";\"),cells:u.length,pieces:o.length,entries:x}}function Yt(t){let e=n=>Math.max(...t.map(o=>o[n]));return Math.min($e,Math.floor(Pe/e(\"cells\")),Math.floor(we/e(\"pieces\")),Math.floor(je/e(\"entries\")))}function Ve(t,e,n,o){let r=[],c=new Map,a=u=>(c.has(u)||(r.push(u),c.set(u,r.length)),c.get(u)),s=new Map(e.map(u=>[u.index,K(u.document)])),l=Array.from({length:n},(u,h)=>a(s.get(h+1)??t)),i=r.map(Xt),f=Yt(i);return f<2?null:`${yt}${n};${r.length};${f};${c.get(t)??0};${o};${l.join(\";\")};${i.map(u=>`${u.cells};${u.pieces};${u.text.length};${u.text};`).join(\"\")}`}function qt(t){let e=[...new Set(t.map(K))];if(Zt(e)<=Bt)return!0;try{return Yt(e.map(Xt))>=2}catch{return!1}}function Kt({common:t,scope:e,shapes:n,group:o=1},r){typeof t!=\"string\"&&L(\"COLLIDER_COMMON_MISSING\"),t.startsWith(\"{\")&&L(\"COLLIDER_COMMON_LEGACY\");let c=ct(n,r),a=new Set(r),s=c.filter(d=>a.has(d.picture)).sort((d,x)=>d.index-x.index),l=()=>`${Re}${r.length};${s.length};${s.map(d=>{let x=K(d.document);return`${d.index};${x.length};${x};`}).join(\"\")}`,f=e===\"shape\"?(()=>{if(Zt([t,...s.map(d=>d.document)])<=Bt)return null;try{return Ve(K(t),s,r.length,o)}catch{return null}})()??l():\"\",u=it(t),h=u.indexOf(\"|\");return[`${h<0?u:u.slice(0,h)}${f}${h<0?\"\":u.slice(h)}`,...c.map(d=>`shape:${d.picture}:${d.index}/${d.total??r.length}:${d.document}`)]}function Zt(t){let e=new Set(t.map(K)),n=0;for(let o of e){let r=o.split(\";\").length;n+=r+8+6*Math.ceil(r/16)}return n}function Ot(t){(typeof t!=\"string\"||new TextEncoder().encode(t).length>U)&&L(\"COLLIDER_PIECE_PACKET_INVALID\");let n=rt(t).pieces,o=n.split(\";\"),{countIndex:r,sourceSize:c}=It(o),a=o[0]===ot,s=Number(o[r]);(!Number.isSafeInteger(s)||s<1||s>Math.floor(o.length/(a?5:7)))&&L(\"COLLIDER_PIECE_PACKET_INVALID\");let l=[],i=r+1;for(let f=0;f<s;f+=1){let u=Number(o[i++]);if(a&&u===0){i+5>o.length&&L(\"COLLIDER_PIECE_PACKET_INVALID\"),i+=5;continue}(![3,4].includes(u)||i+u*2>o.length)&&L(\"COLLIDER_PIECE_PACKET_INVALID\");let h=[];for(let y=0;y<u;y+=1){let d=o[i++],x=o[i++];(!/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(d)||!/^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$/.test(x))&&L(\"COLLIDER_PIECE_PACKET_INVALID\"),h.push({x:Number(d),y:Number(x)})}l.push(gt(h))}return i!==o.length&&L(\"COLLIDER_PIECE_PACKET_INVALID\"),a&&_t(l,c,!0)!==n&&L(\"COLLIDER_PIECE_PACKET_INVALID\"),Object.freeze(l)}var pt=null;function Qt(){if(pt===null){let t=Array.from({length:16},(e,n)=>{let o=n*Math.PI/8;return{x:Math.round(50*Math.cos(o)*1e6)/1e6,y:Math.round(50*Math.sin(o)*1e6)/1e6}});pt=q({schema:\"entryroot.collider-path/1\",id:\"preset-circle\",name:\"\\uC6D0\\uD615\",fillRule:\"evenodd\",contours:[{start:t[0],closed:!0,segments:[...t.slice(1),t[0]].map(e=>({kind:\"line\",to:e}))}]},\"evenodd\",{width:100,height:100}).split(\"|\")[0]}return pt}function vt(t){if(typeof t!=\"string\"||t.startsWith(\"{\")||st(t)>=0)return null;let e=t.indexOf(\"|\"),n=e<0?t:t.slice(0,e);if(n===Qt())return null;let o;try{o=Ot(n)}catch{return null}let r=rt(n).pieces,c=Jt(r,o);if(c===n)return null;let a=f=>e<0?f:`${f}${t.slice(e)}`,s=a(c);if(new TextEncoder().encode(s).length<=U)return s;let l=!1;try{l=at(t).format===\"authored\"}catch{l=!1}if(!l&&e>=0&&new TextEncoder().encode(c).length<=U)return c;let i=a(r);return i===t?null:i}function te(t){if(typeof t!=\"string\"||t.startsWith(\"{\")||st(t)>=0)return!1;let e=t.indexOf(\"|\"),n=e<0?t:t.slice(0,e);return n!==Qt()&&!n.includes(`;${Lt};`)}var xt=2;function Et(t,e,n=.25,o=1){let r={merge:o>=2};return e===\"evenodd\"?ft(W(t,{tolerance:n}),r):(e!==\"piece-union\"&&L(\"COLLIDER_DOCUMENT_MODE_INVALID\"),t.contours.flatMap(c=>ft(W({...t,contours:[c]},{tolerance:n}),r)))}function He(t){let e=t.contours.flatMap(c=>[c.start,...c.segments.flatMap(a=>a.kind===\"line\"?[a.to]:[a.c1,a.c2,a.to])]),n=e.map(c=>c.x),o=e.map(c=>c.y),r=Math.max(Math.max(...n)-Math.min(...n),Math.max(...o)-Math.min(...o));return Math.max(1,Math.round(r*.005*1e3)/1e3)}var Ct=/^gz64:[A-Za-z0-9+/]+={0,2}$/;async function ee(t){(typeof t!=\"string\"||!t)&&L(\"COLLIDER_EDITOR_SCENE_INVALID\");let e=new Blob([new TextEncoder().encode(t)]).stream().pipeThrough(new CompressionStream(\"gzip\")),n=new Uint8Array(await new Response(e).arrayBuffer()),o=\"\";for(let r=0;r<n.length;r+=32768)o+=String.fromCharCode(...n.subarray(r,r+32768));return`gz64:${btoa(o)}`}async function At(t){(typeof t!=\"string\"||!Ct.test(t))&&L(\"COLLIDER_EDITOR_SCENE_INVALID\");let e=atob(t.slice(5)),n=Uint8Array.from(e,r=>r.charCodeAt(0)),o=new Blob([n]).stream().pipeThrough(new DecompressionStream(\"gzip\"));return new TextDecoder().decode(await new Response(o).arrayBuffer())}function q(t,e=\"evenodd\",n=null,o={}){let r=w(t);o.editor!==void 0&&(typeof o.editor!=\"string\"||!Ct.test(o.editor))&&L(\"COLLIDER_EDITOR_SCENE_INVALID\");let c=He(r),a=xt,s=Et(r,e,c,a),l=_t(s,n),i=o.outline?Jt(l,s.map(gt)):l,f=o.editor===void 0?{mode:e,path:r,tolerance:c,decomposition:a}:{mode:e,path:r,tolerance:c,decomposition:a,editor:o.editor},u=`${i}|${JSON.stringify(f)}`;return new TextEncoder().encode(u).length>U&&L(\"COLLIDER_DOCUMENT_LIMIT\"),u}function ze(t){return t.length>64&&L(\"COLLIDER_DOCUMENT_EDITOR_CONTOUR_LIMIT\"),w({schema:\"entryroot.collider-path/1\",id:\"body\",name:\"\\uCF5C\\uB77C\\uC774\\uB354\",fillRule:\"evenodd\",contours:t.map(e=>({start:e[0],closed:!0,segments:[...e.slice(1),e[0]].map(n=>({kind:\"line\",to:n}))}))})}function at(t){(typeof t!=\"string\"||new TextEncoder().encode(t).length>U)&&L(\"COLLIDER_DOCUMENT_INVALID\");let e=it(t);if(e.startsWith(\"{\")){let a=w(JSON.parse(e)),s=Et(a,\"evenodd\");return{path:a,pieces:s,mode:\"evenodd\",format:\"legacy\",sourceSize:null}}let n=e.indexOf(\"|\"),o=n<0?e:e.slice(0,n),r=Ot(o),{sourceSize:c}=It(o.split(\";\"));if(n>=0)try{let a=JSON.parse(e.slice(n+1)),s=w(a.path),l=a.decomposition===xt?xt:1;a.decomposition!==void 0&&l===1&&L(\"COLLIDER_DOCUMENT_DECOMPOSITION_INVALID\");let i=l===1?a.tolerance===1?1:.25:a.tolerance;l===1&&a.tolerance!==void 0&&a.tolerance!==1&&L(\"COLLIDER_DOCUMENT_TOLERANCE_INVALID\"),l===2&&!(Number.isFinite(i)&&i>=1&&i<=1e3)&&L(\"COLLIDER_DOCUMENT_TOLERANCE_INVALID\");let f=rt(o);if(_t(Et(s,a.mode,i,l),c,o.startsWith(ot+\";\"))===f.pieces&&(f.distance===null||a.mode===\"evenodd\"&&(()=>{let u=W(s,{tolerance:i}),h=Ae(u,f.distance);return h!==null&&Ce(u,h)===f.distance})())){let u=typeof a.editor==\"string\"&&Ct.test(a.editor)?a.editor:null;return{path:s,pieces:r,mode:a.mode,format:\"authored\",sourceSize:c,editor:u}}}catch{}return{path:ze(r),pieces:r,mode:\"piece-union\",format:\"edited-off\",sourceSize:c}}var ne=\"org.entryroot.foundation.authored-data\",oe=\"entryroot.authored-data/1\",re=\"collider-paths\",Ue=Object.freeze({object:\"\\uC624\\uBE0C\\uC81D\\uD2B8 \\uD558\\uB098\\uC5D0 1\\uAC1C\",shape:\"\\uBAA8\\uC591\\uB9C8\\uB2E4 1\\uAC1C\"});function se(t,e){let n=Math.max(12,t*.3),o=Math.max(12,e*.3);return{schema:\"entryroot.collider-path/1\",id:\"body\",name:\"\\uCF5C\\uB77C\\uC774\\uB354\",fillRule:\"evenodd\",contours:[{start:{x:-n,y:-o},closed:!0,segments:[{kind:\"line\",to:{x:n,y:-o}},{kind:\"line\",to:{x:n,y:o}},{kind:\"line\",to:{x:-n,y:o}},{kind:\"line\",to:{x:-n,y:-o}}]}]}}EntryRootSurface.register((()=>{let t,e=!1,n=!1,o=0,r=null,c=null,a=null,s=0,l=\"\",i=p=>t.requestFoundation(ne,oe,{collection:re,...p});function f(p){return JSON.stringify([p.document,p.scene,p.object,p.picture?.handle||null,p.picture?.width||0,p.picture?.height||0])}async function u(){let p=await i({operation:\"list\"}),m=p.items[0]?(await i({operation:\"read\",session:p.session,handle:p.items[0].handle})).item:null,C=Wt(m?.values??[]),I=ct(C.shapes,p.pictures),_=C.scope===\"shape\"?I.find($=>$.picture===p.picture):void 0,g=_?.document??C.common;return{listing:p,item:m,values:{...C,shapes:I},own:!!_,source:g,stored:g===null?null:at(g)}}function h(p,m,C,I){return{session:p.listing.session,item:p.item,path:C,editorJson:I,width:m.width,height:m.height,mode:p.stored?.mode||\"evenodd\",format:p.stored?.format||\"authored\",values:p.values,pictures:p.listing.pictures,picture:p.listing.picture,own:p.own,source:p.source,scene:m}}let y=p=>t.editor.request({operation:\"actions\",importLabel:\"\\uADF8\\uB9BC\\uC73C\\uB85C \\uB9CC\\uB4E4\\uAE30\",scopeLabel:Ue[p.values.scope]}).catch(()=>{});function d(){if(!e||n||!t.context.picture)return Promise.resolve();if(a)return a.then(()=>{if(e&&!n)return d()},m=>{if(e&&!n&&s!==o)return d();throw m});let p=++o;return s=p,a=(async()=>{let m=await u(),{stored:C}=m;if(p!==o||!e)return;let I=Math.max(1,t.context.picture.width||256),_=Math.max(1,t.context.picture.height||256),g=await t.editor.request({operation:\"open\",width:I,height:_,history:\"deferred\",toolPalette:{visible:[\"\\uC774\\uB3D9\",\"\\uC120\\uD0DD\",\"\\uD328\\uC2A4\",\"\\uC0AC\\uAC01\",\"\\uC6D0\"],activate:\"\\uD328\\uC2A4\",hiddenOptions:[\"\\uC724\\uACFD\\uC120 \\uAD75\\uAE30\",\"\\uC724\\uACFD\\uC120 \\uC0C9\\uC0C1\",\"\\uCC44\\uC6B0\\uAE30 \\uC0C9\\uC0C1\"],style:{...Y,fillColor:[...Y.fillColor]}}});if(p!==o||!e)return;let $=g.width,V=g.height,R=C?.path||se($,V),k=null;if(C?.editor){try{k=await At(C.editor)}catch{k=null}if(p!==o||!e)return}g.draftDirty||await t.editor.request({operation:\"present\",scene:{...g,key:\"collider-path\",json:k??et(R,$,V)}}),!(p!==o||!e)&&(r=h(m,g,R,k),n=!0,t.root.dataset.nativeStatus=\"ready\",await y(r),j())})().finally(()=>{a=null}),a}async function x(p){let m=await u();if(p!==r)return;let C=m.stored?.path||se(p.width,p.height),I=null;if(m.stored?.editor)try{I=await At(m.stored.editor)}catch{I=null}p===r&&(await t.editor.request({operation:\"present\",scene:{...p.scene,key:\"collider-path\",json:I??et(C,p.width,p.height)}}),p===r&&(r=h(m,p.scene,C,I),await y(r),j()))}let E=p=>{try{let m=JSON.parse(p);return m?.[0]===\"Layer\"&&!m[1]?.children?.length}catch{return!1}};async function O(p){let m=async _=>{let g=await t.editor.request({operation:\"read\",..._});if(p!==r)throw new Error(\"COLLIDER_CONTEXT_CHANGED\");return g},C=_=>{let g=jt(_.json,p.path,p.width,p.height);return p.mode===\"evenodd\"&&W(g),g},I=await m({});try{return{path:C(I),editorJson:null}}catch(_){if(p.mode!==\"evenodd\")throw _;let g=_,$=_?.message===\"COLLIDER_PATH_SELF_INTERSECTION\"?[{crossing:\"unite\"},{simplify:\"collision\"}]:[{simplify:\"collision\"}];for(let V of $)try{return{path:C(await m(V)),editorJson:I.json}}catch(R){if(R?.message===\"COLLIDER_CONTEXT_CHANGED\")throw R;g=R}throw g}}let A=0,T=0;function j(){clearTimeout(A);let p=++T;A=setTimeout(async()=>{let m=r;if(!m||!n||p!==T)return;let C=null,I;try{let _=await O(m);_.editorJson!==null&&(C=et(_.path,m.width,m.height)),I=_.editorJson===null?\"\\uCDA9\\uB3CC \\uBAA8\\uC591: \\uADF8\\uB9B0 \\uADF8\\uB300\\uB85C\":\"\\uCDA9\\uB3CC \\uBAA8\\uC591: \\uB2E8\\uC21C\\uD654\\uB428(\\uC8FC\\uD669 \\uC810\\uC120)\"}catch(_){if(_?.message===\"COLLIDER_CONTEXT_CHANGED\")return;I=\"\\uCDA9\\uB3CC \\uBAA8\\uC591\\uC744 \\uB9CC\\uB4E4 \\uC218 \\uC5C6\\uC2B5\\uB2C8\\uB2E4\"}if(!(m!==r||p!==T)){m.values.scope===\"shape\"&&!m.own&&(I=`\\uC774 \\uBAA8\\uC591\\uC740 \\uC624\\uBE0C\\uC81D\\uD2B8 \\uCF5C\\uB77C\\uC774\\uB354\\uB97C \\uC501\\uB2C8\\uB2E4 \\xB7 ${I}`),te(m.source)&&(I=`${I} \\xB7 \\uBAA8\\uC591\\uC774 \\uCEE4\\uC11C \\uCDA9\\uB3CC \\uACC4\\uC0B0\\uC774 \\uB290\\uB824\\uC9C8 \\uC218 \\uC788\\uC2B5\\uB2C8\\uB2E4`);try{await t.editor.request({operation:\"guide\",json:C,caption:I})}catch{}}},400)}async function P(p){if(p?.type===\"exit\"&&[\"view-switch\",\"native-mode\"].includes(p.reason)){o+=1,n=!1,r=null,clearTimeout(A);return}if(p?.type===\"change\"&&p.ticket&&await t.editor.request({operation:\"ack\",ticket:p.ticket,scene:p.scene}),(p?.type===\"change\"||p?.type===\"restore\")&&j(),p?.type!==\"save\")return;let m=r,C=!1;try{if(!p.saveGrant||!m)throw new Error(\"COLLIDER_SAVE_NOT_READY\");let I={width:m.width,height:m.height},_=p.action===\"scope\",g={...m.values,shapes:[...m.values.shapes],scope:_?m.values.scope===\"shape\"?\"object\":\"shape\":m.values.scope};if(g.common?.startsWith(\"{\")){let b=at(g.common);g.common=q(b.path,b.mode,I,{outline:!0})}let $=!_&&m.own&&g.scope===\"shape\"&&E((await t.editor.request({operation:\"read\"})).json);$&&(g.shapes=g.shapes.filter(b=>b.picture!==m.picture));let V=$||_&&m.item,{path:R,editorJson:k}=V?{path:m.path,editorJson:m.editorJson??null}:await O(m),ie=async()=>{if(k===null)return{document:q(R,m.mode,I,{outline:!0}),editor:null};try{let b=q(R,m.mode,I,{outline:!0,editor:await ee(k)});if(new TextEncoder().encode(JSON.stringify([b])).length<=262144)return{document:b,editor:k}}catch(b){if(b?.message!==\"COLLIDER_DOCUMENT_LIMIT\")throw b}return{document:q(R,m.mode,I,{outline:!0}),editor:null}},ce=JSON.stringify(R)===JSON.stringify(m.path)&&k===(m.editorJson??null),Mt=m.editorJson??null,H=null;if(V||(ce&&m.item&&m.format!==\"legacy\"?H=vt(m.source)??m.source:{document:H,editor:Mt}=await ie(),_?g.common=H:g.scope===\"shape\"?(g.shapes=[...g.shapes.filter(b=>b.picture!==m.picture),{picture:m.picture,index:m.pictures.indexOf(m.picture)+1,document:H}],g.common??=H):g.common=H),m!==r)throw new Error(\"COLLIDER_CONTEXT_CHANGED\");let Dt=Kt(g,m.pictures);if(g.scope===\"shape\"&&g.shapes.length&&!qt([g.common,...g.shapes.map(b=>b.document)]))throw new Error(\"COLLIDER_TABLE_LIMIT\");let ae=m.item?{operation:\"replace\",session:m.session,handle:m.item.handle,revision:m.item.revision,values:Dt}:{operation:\"create\",session:m.session,name:`\\uCF5C\\uB77C\\uC774\\uB354${crypto.randomUUID().slice(0,6)}`,values:Dt};C=!0;let Nt=await t.editor.save(p.saveGrant,ne,oe,{collection:re,...ae});if(m!==r)return;m.item=Nt.item,m.path=R,m.editorJson=Mt,m.format=\"authored\",m.values={...g,shapes:ct(g.shapes,m.pictures)},H!==null&&(m.source=H,m.own=g.scope===\"shape\"),t.root.dataset.nativeStatus=Nt.editorCurrent===!0?\"saved\":\"dirty\",_||V?await x(m):j()}catch(I){if(!C&&p.saveGrant)try{await t.editor.cancelSave(p.saveGrant)}catch{}m===r&&(t.root.dataset.nativeStatus=String(I.message||I),I?.message===\"COLLIDER_TABLE_LIMIT\"&&t.editor.request({operation:\"guide\",json:null,caption:\"\\uCF5C\\uB77C\\uC774\\uB354\\uAC00 \\uB108\\uBB34 \\uB9CE\\uC544 \\uC800\\uC7A5\\uD558\\uC9C0 \\uBABB\\uD588\\uC2B5\\uB2C8\\uB2E4\"}).catch(()=>{}))}}return{mount(p){t=p,l=f(t.context),c=t.editor.subscribe(P)},async contextChanged(){let p=f(t.context);p!==l&&(l=p,o+=1,n=!1,r=null,e&&await d())},async visibilityChanged(p){if(e=p,!p)o+=1;else{if(n)try{await t.editor.request({operation:\"read\"})}catch{n=!1,r=null}await d()}},dispose(){o+=1,clearTimeout(A),c?.()}}})());})();\n"
+        ],
+        "stylesheet": ""
+      }
+    }
+  }
+}

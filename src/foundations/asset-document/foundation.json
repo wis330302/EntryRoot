@@ -1,0 +1,1 @@
+{"format":"entryroot.foundation-descriptor","formatVersion":"1","foundation":{"apiVersion":"1","id":"org.entryroot.foundation.asset-document","profiles":["entryroot.asset-document/1","entryroot.asset-document/2"]},"requires":{"foundations":[]}}

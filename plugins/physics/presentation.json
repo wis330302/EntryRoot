@@ -1,0 +1,142 @@
+{
+  "schema": "entryroot.package-presentation/1",
+  "sourceDigest": "@SOURCE_SHA256@",
+  "categories": [
+    {
+      "id": "physics",
+      "icons": {
+        "normal": "official/physics/icons/physics.svg",
+        "selected": "official/physics/icons/physics_on.svg",
+        "block": "official/physics/icons/physics_icon.svg"
+      }
+    },
+    {
+      "id": "collider",
+      "icons": {
+        "normal": "official/physics/icons/collider.svg",
+        "selected": "official/physics/icons/collider_on.svg",
+        "block": "official/physics/icons/collider_icon.svg"
+      }
+    }
+  ],
+  "inputWidgets": [
+    {
+      "function": "set_gravity_direction",
+      "input": "gravity_direction",
+      "widget": "angle"
+    },
+    {
+      "function": "collider-raycast-hit",
+      "input": "direction",
+      "widget": "angle"
+    },
+    {
+      "function": "collider-raycast-result",
+      "input": "direction",
+      "widget": "angle"
+    }
+  ],
+  "functionChoices": [],
+  "flowChoices": [
+    {
+      "kind": "adapter",
+      "nativeBlock": "change_scale_size",
+      "function": "physics-native-change-size",
+      "options": [
+        {
+          "value": "default",
+          "labels": {
+            "ko": "기본",
+            "en": "default",
+            "jp": "基本",
+            "vn": "mặc định"
+          }
+        },
+        {
+          "value": "physics",
+          "labels": {
+            "ko": "물리 반영",
+            "en": "physics",
+            "jp": "物理反映",
+            "vn": "theo vật lý"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "adapter",
+      "nativeBlock": "set_scale_size",
+      "function": "physics-native-set-size",
+      "options": [
+        {
+          "value": "default",
+          "labels": {
+            "ko": "기본",
+            "en": "default",
+            "jp": "基本",
+            "vn": "mặc định"
+          }
+        },
+        {
+          "value": "physics",
+          "labels": {
+            "ko": "물리 반영",
+            "en": "physics",
+            "jp": "物理反映",
+            "vn": "theo vật lý"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "adapter",
+      "nativeBlock": "stretch_scale_size",
+      "function": "physics-native-stretch-size",
+      "options": [
+        {
+          "value": "default",
+          "labels": {
+            "ko": "기본",
+            "en": "default",
+            "jp": "基本",
+            "vn": "mặc định"
+          }
+        },
+        {
+          "value": "physics",
+          "labels": {
+            "ko": "물리 반영",
+            "en": "physics",
+            "jp": "物理反映",
+            "vn": "theo vật lý"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "adapter",
+      "nativeBlock": "reset_scale_size",
+      "function": "physics-native-reset-size",
+      "options": [
+        {
+          "value": "default",
+          "labels": {
+            "ko": "기본",
+            "en": "default",
+            "jp": "基本",
+            "vn": "mặc định"
+          }
+        },
+        {
+          "value": "physics",
+          "labels": {
+            "ko": "물리 반영",
+            "en": "physics",
+            "jp": "物理反映",
+            "vn": "theo vật lý"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "format": "entryroot.code-plugin",
+  "formatVersion": "2",
+  "package": {
+    "id": "org.example.editor-tab",
+    "name": "편집기 탭 표시",
+    "version": "2.0.0"
+  },
+  "capabilities": [
+    "editor.tab"
+  ],
+  "code": "EntryRoot.setTabPrefix('[편집]');"
+}
