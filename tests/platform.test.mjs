@@ -284,7 +284,18 @@ test('갱신 동작은 필요한 장면에만 남기고 다른 장면에서 편�
     const active = frame.addDrawers(project);
     const boxes = active.objects.filter(frame.isDrawer);
     assert.equal(boxes.length, 2);
+    for (const { id } of project.scenes) {
+        const original = project.objects.filter(item => item.scene === id);
+        const saved = active.objects.filter(item => item.scene === id);
+        assert.equal(saved[0], original[0]);
+        assert.ok(frame.isDrawer(saved.at(-1)));
+        assert.deepEqual(Array.from(saved).slice(0, -1), original);
+    }
     assert.equal(active.functions.length, 2);
+    const old = { ...active, objects: [...boxes, ...project.objects] };
+    const migrated = frame.reprojectDrawers(old);
+    assert.deepEqual(Array.from(migrated.objects, o => o.id), Array.from(active.objects, o => o.id));
+    assert.equal(frame.reprojectDrawers(migrated), migrated);
     boxes[0].script = boxes[0].script.replace('"1"', '"9"');
     const saved = frame.addDrawers(active);
     assert.ok(saved.objects.includes(boxes[0]));
@@ -297,6 +308,40 @@ test('갱신 동작은 필요한 장면에만 남기고 다른 장면에서 편�
     assert.equal(reduced.objects.filter(frame.isDrawer).length, 1);
     assert.equal(reduced.objects.find(frame.isDrawer).scene, 'second');
     assert.deepEqual(structuredClone(frame.strip(reduced)), single);
+});
+
+test('저장한 함수마다 지역 변수 블록의 ID가 다르고 불러올 때 원래 ID로 돌아온다', async () => {
+    const schema = {
+        id: null, x: 0, y: 0, type: null, params: [], statements: [], movable: null, deletable: 1,
+        emphasized: false, readOnly: null, copyable: true, assemble: true, extensions: [],
+    };
+    const functions = Array.from({ length: 40 }, (_, index) => {
+        const id = 'f' + index.toString(36).padStart(3, '0');
+        const blocks = Array.from({ length: 4 }, (_, n) => ({
+            ...schema, id: id + '_local_'.repeat(6) + n, type: 'get_func_variable', params: [id + '_0', null],
+        }));
+        return { id, type: 'normal', content: JSON.stringify([blocks]) };
+    });
+    const project = { objects: [], variables: [], functions, messages: [] };
+    let loaded;
+    const Entry = {
+        exportProject: () => structuredClone(project),
+        loadProject: value => { loaded = value; return true; },
+        clearProject: () => true,
+        container: { getAllObjects: () => [{ script: { getThreads: () => [{ getFirstBlock: () => ({ schema }) }] } }] },
+    };
+    const context = { Entry, JSON, localStorage: { getItem: () => null } };
+    runInNewContext((await read('foundation/artifact-compiler.js')).toString(), context);
+    assert.ok(context[Symbol.for('entryroot.artifact-compiler/1')].ensureInstalled());
+    const ids = value => value.functions.flatMap(f => JSON.parse(f.content)[0].map(b => b.id));
+    const saved = Entry.exportProject();
+    const compact = ids(saved);
+    assert.equal(compact.length, 160);
+    assert.equal(new Set(compact).size, compact.length);
+    assert.ok(compact.every(id => id.startsWith('~')));
+    assert.ok(JSON.stringify(saved).length < JSON.stringify(project).length);
+    Entry.loadProject(saved);
+    assert.deepEqual(ids(loaded), ids(project));
 });
 
 test('매니페스트에 등록된 편집기 모듈은 초기화 뒤 요청 처리 함수만 공개한다', async () => {

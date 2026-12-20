@@ -38,6 +38,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('palette-action
         discardPreparedObjectUse,
         prepareObjectFirstUse,
         finishObjectFirstUse,
+        missingHostServices,
     } = bindings;
 
     const attachFirstUse = (packageState, paletteBlockType, targetBlockType = paletteBlockType) => {
@@ -153,6 +154,16 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('palette-action
                 const distance = Math.hypot(current.pageX - origin.x, current.pageY - origin.y);
                 if (distance <= Entry.BlockView.DRAG_RADIUS) return;
                 if (needsObjectBinding) {
+                    try {
+                        missingHostServices(packageState, true);
+                    } catch (error) {
+                        packageState.lastFirstUseOutcome = error?.message || 'SERVICE_PREPARE_FAILED';
+                        failed = true;
+                        showFailure();
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                        return;
+                    }
                     const workspace = Entry.getMainWS?.();
                     const boardBlocks = [workspace?.board?.code, workspace?.overlayBoard?.code].flatMap(
                         (code) => code?.getBlockList?.(false, paletteBlockType) || [],

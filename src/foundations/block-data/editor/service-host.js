@@ -24,6 +24,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-host',
         HOST_CLOCK_REPLACEABLE,
         hostServiceObjectModel,
         hostServiceObjectMatches,
+        clockShapeOf,
     } = bindings;
     let serviceObjectModel,
         serviceRuntimeContractReady,
@@ -108,10 +109,10 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-host',
             return messagesReady && objects.length === 1;
         });
     };
-    const prepareHostServiceBundle = (packageState, allowProjectScheduler = false) => {
+    const missingHostServices = (packageState, allowProjectScheduler) => {
         const Entry = globalThis.Entry;
         const services = packageState.plan.hostServices;
-        if (!services.length) return null;
+        if (!services.length) return [];
         const selectedSceneId = String(Entry.scene?.selectedScene?.id || '');
         if (!selectedSceneId) throw new Error('ENTRY_HOST_SERVICE_SCENE_NOT_SELECTED');
         const scenes = (Entry.scene?.getScenes?.() || [])
@@ -120,8 +121,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-host',
         if (!scenes.includes(selectedSceneId)) {
             throw new Error('ENTRY_HOST_SERVICE_SCENE_NOT_SELECTED');
         }
-        const messages = [];
-        const objects = [];
+        const missing = [];
         for (const service of services) {
             if (!hostRuntimeContractReady(service)) {
                 throw new Error('ENTRY_HOST_SERVICE_CONTRACT_CHANGED');
@@ -205,6 +205,18 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-host',
             ].filter(Boolean).length;
             if (selectedPresent === 4) continue;
             if (selectedPresent) throw new Error('ENTRY_HOST_SERVICE_PARTIAL');
+            missing.push({ service, selectedIds, selectedSceneId });
+        }
+        return missing;
+    };
+    const prepareHostServiceBundle = (packageState, allowProjectScheduler = false) => {
+        const Entry = globalThis.Entry;
+        const messages = [];
+        const objects = [];
+        for (const { service, selectedIds, selectedSceneId } of missingHostServices(
+            packageState,
+            allowProjectScheduler,
+        )) {
             messages.push(
                 {
                     id: selectedIds.resetMessageId,
@@ -228,6 +240,59 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-host',
             );
         }
         return messages.length || objects.length ? { messages, objects, adapters: [] } : null;
+    };
+    const hostSignalsMatch = (messages, service, ids) => {
+        const matches = (id, role) => {
+            const rows = messages.filter((item) => modelId(item) === id);
+            return rows.length === 1 && rows[0].name === hostServiceMessageName(service, role);
+        };
+        return matches(ids.resetMessageId, 'reset') && matches(ids.sampleMessageId, 'sample');
+    };
+
+    const upgradeStoredClocks = (artifact, states) => {
+        const clocks = new Set();
+        const functionIds = (artifact.functions || []).map((f) => f.id);
+        let changed = false;
+        for (const { plan } of states) {
+            if (!plan?.hostServices?.length || !planMaterializedByIds(plan, functionIds)) continue;
+            for (const service of plan.hostServices) {
+                if (clocks.has(service.stateEntryId)) continue;
+                const state = plan.dependencyState.find((item) => item.entryId === service.stateEntryId);
+                const variables = (artifact.variables || []).filter(
+                    (item) => item.id === service.stateEntryId,
+                );
+                if (!state || variables.length !== 1 || !hostStateResourceMatches(variables[0], state))
+                    continue;
+                clocks.add(service.stateEntryId);
+                const byScene = new Map();
+                for (const object of artifact.objects) {
+                    if (!hostServiceObjectBelongsTo(object, service)) continue;
+                    if (!byScene.has(object.scene)) byScene.set(object.scene, []);
+                    byScene.get(object.scene).push(object);
+                }
+                for (const [scene, pair] of byScene) {
+                    if (pair.length !== 2 || !scene || !artifact.scenes?.some((s) => s.id === scene))
+                        continue;
+                    const ids = hostServiceIdsForScene(service, scene);
+                    const probe = pair.find((obj) => obj.id === ids.probeObjectId);
+                    const controller = pair.find((obj) => obj.id === ids.controllerObjectId);
+                    if (!probe || !controller || !hostSignalsMatch(artifact.messages, service, ids)) continue;
+                    const sample = clockShapeOf(probe, service, ids);
+                    const known = Object.values(HOST_CLOCK_RETIRED_SHAPES).filter(
+                        (row) => row.probe === sample,
+                    );
+                    if (!known.length) continue;
+                    const main = clockShapeOf(controller, service, ids);
+                    if (!known.some((row) => row.controller === main)) continue;
+                    const a = hostServiceObjectModel(service, 'controller', scene);
+                    const b = hostServiceObjectModel(service, 'probe', scene);
+                    controller.script = a.script;
+                    probe.script = b.script;
+                    changed = true;
+                }
+            }
+        }
+        return changed;
     };
     const prepareLegacyHostServiceMigration = (packageState) => {
         const Entry = globalThis.Entry;
@@ -311,6 +376,11 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-host',
                 if (
                     !controller ||
                     !probe ||
+                    hostServiceObjectMatches(controller, service) ||
+                    !hostSignalsMatch(Entry.variableContainer.messages_ || [], service, ids)
+                )
+                    continue;
+                if (
                     !HOST_CLOCK_REPLACEABLE.some(
                         (variant) =>
                             hostServiceObjectMatches(controller, service, null, variant) &&
@@ -396,7 +466,9 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-host',
     return {
         hostServiceMessageName,
         hostServiceHasProjectScheduler,
+        missingHostServices,
         prepareHostServiceBundle,
+        upgradeStoredClocks,
         prepareLegacyHostServiceMigration,
     };
 });

@@ -272,12 +272,11 @@
         const execute = executor.execute;
         const arm = {};
         pendingSignals.set(executor, arm);
-        // 한 호출이 양보한 동안의 위치 변화는 그 호출의 이동량에서 제외한다.
+        // 신호 대기 중 이미 화면에 나온 이동은 되돌리지 않고 복귀한 위치부터 보간한다.
         executor.execute = function (...args) {
-            if (arm.waiting) arm.capture('PLUS');
+            if (arm.waiting) arm.capture();
             const result = Reflect.apply(execute, this, args);
             arm.waiting = Boolean(arm.capture && this.scope?.runningScript);
-            if (arm.waiting) arm.capture('MINUS');
             return result;
         };
     }
@@ -1035,7 +1034,17 @@
             // 양보 사이의 좌표 차이에는 다른 스레드가 쓴 이동까지 들어간다.
             if (s.barrier && s.axes.size) {
                 if (!previousCapture && !historical) {
-                    if (s.signals && !s.otherWait && !s.captures) s.waitAxes = s.axes;
+                    if (s.signals && !s.otherWait && !s.captures) {
+                        // 조건문 안의 신호는 건너뛸 수 있다. 항상 실행되는 신호 뒤의 축만 미리 줄인다.
+                        const body = node.statements[0];
+                        const last = body.findLastIndex((b) => b.type === 'message_cast_wait');
+                        s.waitAxes = s.axes;
+                        if (last >= 0) {
+                            const tail = summary();
+                            if (!scan(body.slice(last + 1), tail, false)) return isolated();
+                            s.waitAxes = tail.axes;
+                        }
+                    }
                     s.axes = new Set();
                 } else if (historical || s.otherWait || !s.signals) {
                     if (!s.nested && !s.captures) return isolated();
@@ -1359,9 +1368,9 @@
             if (s.balance <= 0) return script;
             if (s.balance < 1) {
                 for (const axis of s.axes) s.delta[axis] = readPose(sprite, axis);
-                if (s.arm)
-                    s.arm.capture = (op) => {
-                        for (const k of s.axes) s.delta[k] = calc(op, s.delta[k], readPose(sprite, k));
+                if (s.arm && s.axes.size)
+                    s.arm.capture = () => {
+                        for (const k of s.axes) s.delta[k] = readPose(sprite, k);
                     };
             }
             if (s.remaining > 0) s.remaining -= 1;
@@ -1461,6 +1470,7 @@
                         );
                     if (source) {
                         helpers.add(id);
+                        (sites.noticeIds ||= new Set()).add(id);
                         b.type = source.type;
                         b.params = source.params;
                     }
@@ -1717,15 +1727,23 @@
                 const id = slot(action, 'VALUE');
                 const key = JSON.stringify([id, ...states.values()]);
                 if (!notices.has(key)) {
-                    const c = {
-                        ...contextIdentity(conf, 'group-notify-' + key),
-                        configuration: conf,
-                        serial: 0,
-                    };
+                    // 이전 도우미는 저장본 전체와 대조할 때만 원래 식으로 재생성한다.
+                    const resume =
+                        states.size > 1 &&
+                        (!api.board?.noticeIds ||
+                            !api.board.noticeIds.has(
+                                contextIdentity(conf, 'group-notify-' + key).functionId,
+                            ));
+                    const role = resume ? 'group-resume-' : 'group-notify-';
+                    const c = { ...contextIdentity(conf, role + key), configuration: conf, serial: 0 };
                     const locals = [],
                         before = [],
                         after = [];
                     for (const [name, state] of states) {
+                        if (resume && name !== '진행량') {
+                            after.push(emit(c, 'set_variable', { VARIABLE: state, VALUE: poseOf(c, name) }));
+                            continue;
+                        }
                         const localId = c.functionId + '_' + locals.length;
                         locals.push({ id: localId, name, value: 0 });
                         const relative =

@@ -79,8 +79,7 @@
         return `${prefix}${type === 'value' ? 'v' : 'n'}0${width.length}${width}${n.toString(36)}`;
     };
 
-    const ENGINE_COST = Object.freeze({ pad: 1.6, local: 0.75, level: 4, op: 1.6 });
-
+    const ENGINE_COST = Object.freeze({ local: 0.75, level: 4, op: 1.6, receiver: 1.6 });
     const ENGINE_BUDGET = 1150;
     const ENGINE_SCAN_LIMIT = 8192;
     const ENGINE_HEAT = Object.freeze({ loop: 4, branch: 0.25, floor: 0.3 });
@@ -2235,16 +2234,16 @@
                 }));
             const cost = (g) => {
                 if (g.length < 2) return 0;
-                const maxN = Math.max(...g.map((x) => x.n)),
-                    maxL = Math.max(...g.map((x) => x.l));
+                const maxL = Math.max(...g.map((x) => x.l));
+                const maxN = Math.max(...g.map((x) => x.n));
                 const W = g.reduce((s, x) => s + Math.max(x.c, 0.001), 0);
                 return g.reduce(
                     (s, x) =>
                         s +
                         x.c *
-                            ((maxN - x.n) * ENGINE_COST.pad +
-                                (maxL - x.l) * ENGINE_COST.local +
+                            ((maxL - x.l) * ENGINE_COST.local +
                                 ENGINE_COST.op +
+                                (maxN - x.n) * ENGINE_COST.receiver +
                                 Math.max(1, Math.log2(W / Math.max(x.c, 0.001))) * ENGINE_COST.level),
                     0,
                 );
@@ -2272,7 +2271,11 @@
                     let best = null;
                     for (let i = 0; i < groups.length; i++)
                         for (let j = i + 1; j < groups.length; j++) {
-                            if (groups[i][0].f.type !== groups[j][0].f.type) continue;
+                            if (
+                                groups[i][0].f.type !== groups[j][0].f.type ||
+                                groups[i][0].n !== groups[j][0].n
+                            )
+                                continue;
                             const { add } = pair(groups[i], groups[j]);
                             if (!best || add < best.add) best = { i, j, add };
                         }
@@ -2379,10 +2382,35 @@
                 }
             }
             if (egroups.length > target) count('scanSeparated', egroups.length - target);
+
+            const unmergedCalls = new Set();
+            egroups = egroups.flatMap((group) => {
+                if (group.length < 2 || group[0].f.type !== 'normal') return [group];
+                const merged = [],
+                    separate = [];
+                for (const x of group) {
+                    const calls = incoming.get(x.f.id) || 0;
+                    if (calls <= x.n * 2 + 2) {
+                        merged.push(x);
+                        continue;
+                    }
+                    let head = 1;
+                    walk(contentOf(x.f)[0][0].params[0], () => {
+                        head++;
+                    });
+                    if (calls > head) {
+                        separate.push([x]);
+                        unmergedCalls.add(x.f.id);
+                        count('dispatchSaved', calls);
+                    } else merged.push(x);
+                }
+                if (separate.length && merged.length === 1) unmergedCalls.add(merged[0].f.id);
+                return merged.length ? [...separate, merged] : separate;
+            });
             const engines = [];
             let engSerial = 0;
             const addEngine = (list, originsOf) => {
-                const params = Math.max(0, ...list.map((f) => fieldInputs(contentOf(f)[0][0]).length));
+                const params = Math.max(...list.map((f) => fieldInputs(contentOf(f)[0][0]).length));
                 const eid = newId('ere', engSerial++, list[0].type, params + 1);
                 if (taken.has(eid)) fail('IDENTITY_ID_TAKEN');
                 list.sort((a, b) => (heat.get(b.id) || 0) - (heat.get(a.id) || 0));
@@ -2414,7 +2442,9 @@
                     const origins = originIdsOf(f);
                     const keys = new Set(origins.map(planIdOf));
                     if (keys.size !== 1 || !origins.length || [...keys][0] === null) continue;
-                    const k = `${[...keys][0]}|${f.type}`;
+
+                    const inputs = fieldInputs(contentOf(f)[0][0]).length - (members.has(f.id) ? 1 : 0);
+                    const k = `${[...keys][0]}|${f.type}|${inputs}`;
                     if (!blockGroups.has(k)) blockGroups.set(k, []);
                     blockGroups.get(k).push(f);
                 }
@@ -2456,7 +2486,12 @@
                         .slice(0, n)
                         .map((a) => engineCalls(a));
 
-                    while (args.length < e.params) args.push(null);
+                    if (args.length !== n) fail('ENGINE_ARITY_MISMATCH');
+                    if (n !== e.params) {
+                        if (!e.origins || members.has(callee) || n + 1 !== e.params)
+                            fail('ENGINE_ARITY_MISMATCH');
+                        args.push(block('number', ['0'], [], `zsr_${(serial++).toString(36)}`));
+                    }
                     const params = [text(e.opOf.get(callee)), ...args];
                     return {
                         ...b,
@@ -2512,6 +2547,7 @@
                         l: f.localVariables.map((l) => [l.id, l.name, l.value]),
                         r: root.id,
                         re: extraOf(root),
+                        ...(inputs.length === e.params ? {} : { local: true }),
                         ...(f.useLocalVariables === f.localVariables.length > 0
                             ? {}
                             : { u: f.useLocalVariables }),
@@ -2825,23 +2861,33 @@
                         !bound.get(key) ||
                         adjusted.has(f.id) ||
                         f.type !== 'normal' ||
-                        field?.type !== 'function_field_label' ||
-                        field.params[1]
+                        field?.type !== 'function_field_label'
                     )
                         continue;
                     const model = planModelOf(planIdOf(f.id));
+                    const direct =
+                        unmergedCalls.has(f.id) && !userCalled.has(f.id) && model?.visibility !== 'public';
                     if (
-                        model?.visibility !== 'private' ||
-                        model.template?.length !== 1 ||
-                        model.template[0]?.text !== title
+                        !direct &&
+                        (field.params[1] ||
+                            model?.visibility !== 'private' ||
+                            model.template?.length !== 1 ||
+                            model.template[0]?.text !== title)
                     )
                         continue;
-                    if (!labels.has(title)) labels.set(title, []);
-                    labels.get(title).push([f, bound.get(key)]);
+                    const group = direct
+                        ? JSON.stringify([planIdOf(f.id), title, fieldInputs(root).length])
+                        : title;
+                    if (!labels.has(group)) labels.set(group, []);
+                    labels.get(group).push([f, bound.get(key)]);
                 }
-                for (const [title, rows] of labels) {
+                for (const rows of labels.values()) {
                     if (rows.length < 2) continue;
                     for (const [f, owner] of rows) {
+                        const c = contentOf(f),
+                            root = c[0][0],
+                            field = root.params[0];
+                        const title = String(field.params[0]).trim();
                         const name = String(objectNames.get(owner) || '')
                             .replace(/\s+/g, ' ')
                             .trim();
@@ -2850,11 +2896,12 @@
                             n = 1;
                         while (used.has(label)) label = `${stem} ${++n}`;
                         used.add(label);
-                        const c = contentOf(f),
-                            root = c[0][0],
-                            field = root.params[0];
-                        renamed.push([f.id, packFields(field), label]);
-                        const fields = { ...field, params: [label, null] };
+                        renamed.push([
+                            f.id,
+                            packFields({ ...field, params: [field.params[0], null] }),
+                            label,
+                        ]);
+                        const fields = { ...field, params: [label, field.params[1]] };
                         f.content = stringify([
                             [{ ...root, params: [fields, ...root.params.slice(1)] }, ...c[0].slice(1)],
                             ...c.slice(1),
@@ -3596,20 +3643,15 @@
                 const root = c[0][0];
                 const { fields, label } = renamedFields.get(f.id);
 
-                if (
-                    label &&
-                    (root.params[0]?.type !== 'function_field_label' ||
-                        root.params[0].params[0] !== label ||
-                        root.params[0].params[1])
-                )
-                    return f;
+                let head = root.params[0];
+                if (label) {
+                    if (head?.type !== 'function_field_label' || head.params[0] !== label) return f;
+                    head = { ...head, params: [fields[0][1], head.params[1]] };
+                } else head = unpackFields(fields);
                 return {
                     ...f,
                     content: stringify([
-                        [
-                            { ...root, params: [unpackFields(fields), ...root.params.slice(1)] },
-                            ...c[0].slice(1),
-                        ],
+                        [{ ...root, params: [head, ...root.params.slice(1)] }, ...c[0].slice(1)],
                         ...c.slice(1),
                     ]),
                 };
@@ -3720,8 +3762,22 @@
 
                     const padding = (a) =>
                         a == null || (info.v < 3 && a.type === 'text' && a.params?.[0] === '0');
-                    if (!meta || !b.params.slice(1 + meta.n).every(padding)) keepEdits();
-                    const args = b.params.slice(1, 1 + meta.n).map((a) => unEngineCalls(a));
+                    if (!meta) keepEdits();
+                    const end = 1 + meta.n;
+                    if (meta.local) {
+                        const cell = b.params[end];
+                        if (
+                            cell?.type !== 'number' ||
+                            !/^zsr_[0-9a-z]+$/.test(cell.id) ||
+                            cell.params?.length !== 1 ||
+                            !['0', 0].includes(cell.params[0]) ||
+                            cell.statements?.length ||
+                            extraOf(cell)
+                        )
+                            keepEdits();
+                    }
+                    if (!b.params.slice(end + (meta.local ? 1 : 0)).every(padding)) keepEdits();
+                    const args = b.params.slice(1, end).map((a) => unEngineCalls(a));
                     return {
                         ...b,
                         type: `func_${meta.id}`,

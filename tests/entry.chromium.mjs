@@ -134,7 +134,18 @@ async function example(page) {
         const identity = globalThis[Symbol.for('entryroot.block-data.saved-identity/1')];
         const compact = identity.create({ schemas: {} }).lower(grouped);
         if (!compact.changed) throw Error('보조 함수를 묶지 못했습니다.');
-        return { ...example, grouped: compact.artifact, replacement: assign(777) };
+        const motion = JSON.parse(JSON.stringify(project));
+        const move = x => emit('move_x', { VALUE: num(x) });
+        const signal = Entry.generateHash();
+        motion.messages.push({ id: signal, name: '이동' });
+        motion.objects[0].entity.x = 0;
+        motion.objects[0].script = JSON.stringify([
+            [start, emit('repeat_basic', { VALUE: num(2) }, [
+                move(10), emit('message_cast_wait', { VALUE: signal }), move(6),
+            ], true), inc(100)],
+            [{ ...emit('when_message_cast', { VALUE: signal }), x: 600, y: 80 }, move(100)],
+        ]);
+        return { ...example, grouped: compact.artifact, replacement: assign(777), motion };
     }, marker);
 }
 
@@ -158,6 +169,36 @@ async function run(page, mode, expected) {
     }, marker);
     assert.equal(result, expected);
     report.runs.push({ mode, result });
+}
+
+// 신호를 기다리는 사이의 이동은 마지막 좌표만 비교하면 되돌림을 놓친다.
+async function checkMotion(page, actor, mode) {
+    const observations = await page.evaluateHandle(actor => {
+        const { container, engine } = Entry;
+        const map = container.mapObjectOnScene;
+        const values = [];
+        container.mapObjectOnScene = function (fn, ...args) {
+            const tick = fn === engine.computeFunction && engine.state === 'run';
+            const result = Reflect.apply(map, this, [fn, ...args]);
+            if (tick) {
+                const x = Number(container.getObject(actor).entity.x);
+                if (values.at(-1) !== x) values.push(x);
+            }
+            return result;
+        };
+        return () => {
+            container.mapObjectOnScene = map;
+            return values;
+        };
+    }, actor);
+    try {
+        await run(page, mode, 100);
+    } finally {
+        const values = await observations.evaluate(read => read());
+        await observations.dispose();
+        (report.motion ??= {})[mode] = values;
+    }
+    assert.deepEqual(report.motion[mode], [110, 113, 116, 226, 229, 232]);
 }
 
 async function save(page, actor) {
@@ -190,7 +231,7 @@ try {
     const editor = await open(true);
     const stock = await open(false);
     await checkManager(editor);
-    const { project, actor, extra, edit, grouped, replacement } = await example(editor);
+    const { project, actor, extra, edit, grouped, replacement, motion } = await example(editor);
     await load(editor, project);
     await checkEditor(editor, actor, 2);
     await run(editor, 'editor', 104);
@@ -242,6 +283,16 @@ try {
         await load(stock, exported.project);
         await run(stock, mode + '-saved', expected);
     }
+    await load(editor, motion);
+    await checkEditor(editor, actor, 1);
+    await checkMotion(editor, actor, 'signal');
+    const sent = await save(editor, actor);
+    await load(stock, sent.project);
+    await checkMotion(stock, actor, 'signal-stock');
+    const stockCopy = await save(stock, actor);
+    await load(editor, stockCopy.project);
+    await checkEditor(editor, actor, 1);
+    await checkMotion(editor, actor, 'signal-reopened');
     assert.deepEqual(errors, []);
     console.log(JSON.stringify(report));
 } finally {

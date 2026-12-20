@@ -267,15 +267,9 @@
     const compaction = { state: 'unchecked', reason: '', scripts: 0, reused: 0, kept: 0, savedChars: 0 };
     const compactCache = new Map();
     let compactCacheChars = 0;
-    const compactKey = (text) => {
-        let a = 0x811c9dc5,
-            b = 0x9dc5811c;
-        for (let i = 0; i < text.length; i++) {
-            const c = text.charCodeAt(i);
-            a = Math.imul(a ^ c, 0x01000193);
-            b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 15);
-        }
-        return `${text.length}:${(a >>> 0).toString(36)}:${(b >>> 0).toString(36)}`;
+    const resetCompactionCache = () => {
+        compactCache.clear();
+        compactCacheChars = 0;
     };
 
     const isBlockNode = (value) =>
@@ -342,7 +336,40 @@
     const LONG_ID = 24;
     const ID_DEF = /^~([0-9a-z]+)=([^.=~]+)\.([\s\S]*)$/;
     const ID_USE = /^~([0-9a-z]+)\.([\s\S]*)$/;
-    const encodeBlockIds = (threads) => {
+
+    const compactScripts = (artifact) => {
+        const jobs = [];
+        const reserved = new Set();
+        const prepare = (item, field) => {
+            const text = item?.[field];
+            if (typeof text !== 'string' || text.length < 2) return;
+            jobs.push({ item, field, text });
+            if (!text.includes(ID_MARK) && !/\\u007e/i.test(text)) return;
+            let threads;
+            try {
+                threads = JSON.parse(text);
+            } catch {
+                return;
+            }
+            if (!Array.isArray(threads)) return;
+            walkBlocks(threads, (block) => {
+                if (typeof block.id !== 'string' || !block.id.startsWith(ID_MARK)) return;
+                const key = /^~([0-9a-z]+)[=.]/.exec(block.id);
+                if (key) reserved.add(key[1]);
+            });
+        };
+        for (const item of Array.isArray(artifact.objects) ? artifact.objects : []) prepare(item, 'script');
+        for (const item of Array.isArray(artifact.functions) ? artifact.functions : [])
+            prepare(item, 'content');
+
+        jobs.sort(
+            (a, b) =>
+                b.text.length - a.text.length || (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0),
+        );
+        const space = { next: 0, reserved };
+        for (const { item, field, text } of jobs) item[field] = compactScript(text, space);
+    };
+    const encodeBlockIds = (threads, space) => {
         const long = [];
         let marked = false;
         walkBlocks(threads, (block) => {
@@ -350,8 +377,9 @@
             if (block.id[0] === ID_MARK) marked = true;
             else if (block.id.length >= LONG_ID) long.push(block);
         });
-        if (marked) return;
+        if (marked || long.length < 2) return space.next;
         const plan = (width) => {
+            let next = space.next;
             const groups = new Map();
             for (const block of long) {
                 const key = block.id.slice(0, block.id.length > width + 1 ? width : LONG_ID);
@@ -372,11 +400,13 @@
                 for (const block of list) length = Math.min(length, block.id.length - 1);
                 prefix = prefix.slice(0, length);
                 if (/[.=~]/.test(prefix)) continue;
-                const key = codes.length.toString(36);
+                if (length < LONG_ID) continue;
+                while (space.reserved.has(next.toString(36))) next += 1;
+                const key = (next++).toString(36);
                 reduction += list.length * (length - key.length - 2) - length - 1;
                 codes.push({ list, key, prefix });
             }
-            return { codes, reduction };
+            return { codes, reduction, next };
         };
 
         let best = plan(LONG_ID);
@@ -394,28 +424,39 @@
                 block.id = index === 0 ? `${ID_MARK}${key}=${prefix}.${tail}` : `${ID_MARK}${key}.${tail}`;
             });
         }
+        return best.next;
     };
     const decodeBlockIds = (threads) => {
         const defs = new Map();
-        let marked = false;
-        walkBlocks(threads, (block) => {
-            if (typeof block.id !== 'string' || block.id[0] !== ID_MARK) return;
-            marked = true;
-            const def = ID_DEF.exec(block.id);
-            if (def) defs.set(def[1], def[2]);
-        });
-        if (!marked) return false;
-        let changed = false;
+        const refs = [];
+        let conflict = false;
         walkBlocks(threads, (block) => {
             if (typeof block.id !== 'string' || block.id[0] !== ID_MARK) return;
             const def = ID_DEF.exec(block.id);
-            const use = def ? null : ID_USE.exec(block.id);
-            if (def) block.id = def[2] + def[3];
-            else if (use && defs.has(use[1])) block.id = defs.get(use[1]) + use[2];
-            else return;
-            changed = true;
+            if (def) {
+                if (defs.has(def[1]) || def[2].length < LONG_ID - 1 || !def[3]) conflict = true;
+                defs.set(def[1], def[2]);
+                refs.push([block, def[1], def[3]]);
+            } else {
+                const use = ID_USE.exec(block.id);
+                if (use) refs.push([block, use[1], use[2]]);
+            }
         });
-        return changed;
+        if (conflict || !defs.size) return false;
+
+        const ids = new Set();
+        for (const [, key, tail] of refs) {
+            if (!defs.has(key) || !tail) return false;
+            const id = defs.get(key) + tail;
+            if (ids.has(id)) return false;
+            ids.add(id);
+        }
+        walkBlocks(threads, (block) => {
+            if (ids.has(block.id)) conflict = true;
+        });
+        if (conflict) return false;
+        for (const [block, key, tail] of refs) block.id = defs.get(key) + tail;
+        return true;
     };
     const unfillStatements = (text, filled) => (filled.has(text) ? filled.get(text) : text);
     const withDecodedBlockIds = (source) => {
@@ -505,23 +546,21 @@
         return true;
     };
 
-    const rememberCompacted = (key, text, result) => {
-        const chars = result === text ? 16 : result.length;
+    const rememberCompacted = (text, result, start, next) => {
+        const chars = text.length + (result === text ? 0 : result.length) + 32;
         if (chars > COMPACT_CACHE_CHARS) return;
-        if (compactCacheChars + chars > COMPACT_CACHE_CHARS) {
-            compactCache.clear();
-            compactCacheChars = 0;
-        }
-        compactCache.set(key, result === text ? null : result);
+        if (compactCacheChars + chars > COMPACT_CACHE_CHARS) resetCompactionCache();
+        compactCacheChars -= compactCache.get(text)?.chars ?? 0;
+        compactCache.set(text, { result, start, next, chars });
         compactCacheChars += chars;
     };
-    const compactScript = (text) => {
-        if (typeof text !== 'string' || text.length < 2) return text;
-        const key = compactKey(text);
-        const cached = compactCache.get(key);
-        if (cached !== undefined) {
+    const compactScript = (text, space) => {
+        const start = space.next;
+        const cached = space.reserved.size ? null : compactCache.get(text);
+        if (cached && (cached.start === start || cached.start === cached.next)) {
             compaction.reused += 1;
-            return cached ?? text;
+            space.next += cached.next - cached.start;
+            return cached.result;
         }
         let result = text;
         try {
@@ -529,31 +568,28 @@
             if (Array.isArray(original)) {
                 const stripped = JSON.parse(text);
                 walkBlocks(stripped, stripDefaults);
-                encodeBlockIds(stripped);
+                const next = encodeBlockIds(stripped, space);
                 const candidate = nativeStringify(stripped);
                 const restored = JSON.parse(candidate);
                 decodeBlockIds(restored);
                 walkBlocks(restored, restoreDefaults);
-                if (sameJson(restored, original)) result = candidate;
-                else compaction.kept += 1;
+                if (sameJson(restored, original)) {
+                    result = candidate;
+                    space.next = next;
+                } else compaction.kept += 1;
             }
         } catch {
             compaction.kept += 1;
         }
         compaction.scripts += 1;
         compaction.savedChars += text.length - result.length;
-        rememberCompacted(key, text, result);
+        if (!space.reserved.size) rememberCompacted(text, result, start, space.next);
         return result;
     };
     const compactArtifact = (artifact) => {
         try {
             if (!compactionReady(globalThis.Entry)) return artifact;
-            for (const object of Array.isArray(artifact.objects) ? artifact.objects : []) {
-                if (object && typeof object.script === 'string') object.script = compactScript(object.script);
-            }
-            for (const fn of Array.isArray(artifact.functions) ? artifact.functions : []) {
-                if (fn && typeof fn.content === 'string') fn.content = compactScript(fn.content);
-            }
+            compactScripts(artifact);
         } catch {
             Object.assign(compaction, { state: 'disabled', reason: 'COMPACTION_FAILED' });
         }
@@ -1427,6 +1463,7 @@
             keepNativeStringify();
 
             if (!loadPassDepth) {
+                resetCompactionCache();
                 verbatimEntry = null;
                 reinstallRefused = null;
             }

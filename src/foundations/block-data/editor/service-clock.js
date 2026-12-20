@@ -78,6 +78,14 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
     const HOST_CLOCK_CURRENT = HOST_CLOCK_MEASURED_DATE_CARRY;
 
     const HOST_CLOCK_RETIRED_SHAPES = Object.freeze({
+        'measured-date-carry@74630f211': Object.freeze({
+            controller: '97501.65e6ea49.b30907a4',
+            probe: '2318.8978a30b.e8b9dcf5',
+        }),
+        'measured-date-carry@ac4471d0b': Object.freeze({
+            controller: '98623.693bd4d.8759bdc0',
+            probe: '1270.1a828d5b.7b79ee7',
+        }),
         'measured-date-carry@cbbb764b3': Object.freeze({
             controller: '19101.365ef087.58976c10',
             probe: '1027.f5d0e4ec.75de2f20',
@@ -302,12 +310,13 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
         const plainWhole = () => calc(quotient(limit(), number(1)), 'PLUS', number(1));
         const wholeLimit = () => calc(limit(), 'PLUS', number(1));
 
+        const measuredLimit = () => calc(ticksCounted(), 'MINUS', number(1));
         const matchedSecond = () => [
-            rawBlock('direction_absolute', [calc(ticksCounted(), 'MINUS', number(1)), null]),
+            rawBlock('direction_absolute', [measuredLimit(), null]),
             rawBlock('locate_y', [calc(number(1), 'DIVIDE', ticksCounted()), null]),
         ];
 
-        const settle = (base) => [
+        const recordDebt = (base) => [
             rawBlock(
                 'if_else',
                 [compare(selfY(), 'GREATER', number(0)), null, null],
@@ -333,6 +342,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                     ],
                 ],
             ),
+        ];
+        const payDebt = () => [
             rawBlock(
                 '_if',
                 [compare(selfY(), 'GREATER', number(spec.repay)), null],
@@ -341,33 +352,28 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
             rawBlock('locate_y', [calc(calc(number(1), 'PLUS', selfY()), 'DIVIDE', plainWhole()), null]),
         ];
 
-        const plainSecond = (dip) => [
-            rawBlock('locate_y', [
-                calc(
-                    calc(
-                        calc(
-                            calc(limitMark(), 'MINUS', number(dip ? 0.25 : 0)),
-                            'DIVIDE',
-                            number(spec.debtUnit),
-                        ),
-                        'PLUS',
-                        number(1),
-                    ),
-                    'MINUS',
-                    calc(selfY(), 'MULTI', ticksCounted()),
-                ),
-                null,
-            ]),
+        const firstDip = () => calc(limit(), 'PLUS', number(0.25));
+        const firstMarkedDip = () => calc(quotient(limit(), number(1)), 'PLUS', number(0.25));
+        const continuedDip = () => calc(ticksCounted(), 'MINUS', number(0.75));
+        const plainDebt = (prior) =>
+            rawBlock('locate_y', [calc(prior, 'MINUS', calc(selfY(), 'MULTI', ticksCounted())), null]);
+
+        const owed = () =>
+            calc(calc(remainder(limit(), number(0.25)), 'DIVIDE', number(spec.debtUnit)), 'PLUS', number(1));
+        const markedSecond = () => [
+            plainDebt(owed()),
             rawBlock(
                 'if_else',
                 [compare(ticksCounted(), 'GREATER_OR_EQUAL', plainWhole()), null, null],
                 [
-                    settle(() => calc(ticksCounted(), 'MINUS', number(1))),
-                    settle(
-                        dip
-                            ? () => calc(ticksCounted(), 'MINUS', number(0.75))
-                            : () => calc(quotient(limit(), number(1)), 'PLUS', number(0.25)),
-                    ),
+                    recordDebt(measuredLimit),
+                    [
+                        rawBlock(
+                            'if_else',
+                            [compare(limitMark(), 'GREATER_OR_EQUAL', number(0.25)), null, null],
+                            [recordDebt(continuedDip), recordDebt(firstMarkedDip)],
+                        ),
+                    ],
                 ],
             ),
         ];
@@ -384,7 +390,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                 remainder(calc(coordinate('self', 'rotation'), 'PLUS', number(1)), number(60)),
             );
 
-        const floorTick = () => calc(coordinate(ids.probeObjectId, 'rotation'), 'DIVIDE', number(1000));
+        const floorTick = () => coordinate(ids.probeObjectId, 'y');
         const keepFloor = () =>
             rawBlock(
                 '_if',
@@ -448,6 +454,9 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                     null,
                 ]),
             );
+
+        const rateMark = () => coordinate(ids.probeObjectId, 'rotation');
+        const counted = () => calc(ticksCounted(), 'PLUS', rateMark());
         const carryGuard = () =>
             rawBlock(
                 '_if',
@@ -455,64 +464,50 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                 [
                     [
                         rawBlock(
-                            'if_else',
-                            [overMark(), null, null],
+                            '_if',
+                            [compare(remainder(counted(), number(1)), 'EQUAL', number(0)), null],
                             [
                                 [
                                     rawBlock(
-                                        '_if',
-                                        [compare(selfY(), 'GREATER', number(0)), null],
-                                        [
-                                            [
-                                                rawBlock('set_variable', [
-                                                    service.stateEntryId,
-                                                    floorTick(),
-                                                    null,
-                                                ]),
-                                            ],
-                                        ],
-                                    ),
-                                    rawBlock('direction_absolute', [
-                                        calc(limit(), 'PLUS', number(spec.heldMark)),
-                                        null,
-                                    ]),
-                                ],
-                                [
-                                    rawBlock(
-                                        '_if',
-                                        [compare(selfY(), 'GREATER', number(0)), null],
-                                        [
-                                            [
-                                                withOverTick((tick) =>
-                                                    rawBlock('set_variable', [
-                                                        service.stateEntryId,
-                                                        tick,
-                                                        null,
-                                                    ]),
-                                                ),
-                                            ],
-                                        ],
-                                    ),
-
-                                    rawBlock(
                                         'if_else',
-                                        [compare(limitMark(), 'GREATER_OR_EQUAL', number(0.25)), null, null],
+                                        [overMark(), null, null],
                                         [
                                             [
+                                                rawBlock(
+                                                    '_if',
+                                                    [compare(selfY(), 'GREATER', number(0)), null],
+                                                    [
+                                                        [
+                                                            rawBlock('set_variable', [
+                                                                service.stateEntryId,
+                                                                floorTick(),
+                                                                null,
+                                                            ]),
+                                                        ],
+                                                    ],
+                                                ),
                                                 rawBlock('direction_absolute', [
-                                                    calc(
-                                                        calc(
-                                                            calc(plainWhole(), 'MULTI', number(2)),
-                                                            'MINUS',
-                                                            number(0.75),
-                                                        ),
-                                                        'PLUS',
-                                                        limitMark(),
-                                                    ),
+                                                    calc(limit(), 'PLUS', number(spec.heldMark)),
                                                     null,
                                                 ]),
                                             ],
                                             [
+                                                rawBlock(
+                                                    '_if',
+                                                    [compare(selfY(), 'GREATER', number(0)), null],
+                                                    [
+                                                        [
+                                                            withOverTick((tick) =>
+                                                                rawBlock('set_variable', [
+                                                                    service.stateEntryId,
+                                                                    tick,
+                                                                    null,
+                                                                ]),
+                                                            ),
+                                                        ],
+                                                    ],
+                                                ),
+
                                                 rawBlock('direction_absolute', [
                                                     calc(
                                                         calc(
@@ -521,7 +516,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                                                             number(0.5),
                                                         ),
                                                         'PLUS',
-                                                        limitMark(),
+                                                        remainder(limit(), number(0.25)),
                                                     ),
                                                     null,
                                                 ]),
@@ -543,6 +538,12 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                     [compare(second(), 'NOT_EQUAL', coordinate('self', 'rotation')), null],
                     [
                         [
+                            rawBlock('locate_x', [counted(), null]),
+                            rawBlock(
+                                '_if',
+                                [compare(remainder(ticksCounted(), number(1)), 'NOT_EQUAL', number(0)), null],
+                                [[rawBlock('locate_y', [number(-1), null])]],
+                            ),
                             rawBlock(
                                 'if_else',
                                 [compare(selfY(), 'GREATER', number(0)), null, null],
@@ -575,34 +576,12 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                                                                                     [overTarget()],
                                                                                 ],
                                                                             ),
-                                                                            ...settle(() =>
-                                                                                calc(
-                                                                                    ticksCounted(),
-                                                                                    'MINUS',
-                                                                                    number(1),
-                                                                                ),
-                                                                            ),
+                                                                            ...recordDebt(measuredLimit),
                                                                         ],
-                                                                        [
-                                                                            rawBlock(
-                                                                                'if_else',
-                                                                                [
-                                                                                    compare(
-                                                                                        limitMark(),
-                                                                                        'GREATER_OR_EQUAL',
-                                                                                        number(0.25),
-                                                                                    ),
-                                                                                    null,
-                                                                                    null,
-                                                                                ],
-                                                                                [
-                                                                                    plainSecond(true),
-                                                                                    plainSecond(false),
-                                                                                ],
-                                                                            ),
-                                                                        ],
+                                                                        markedSecond(),
                                                                     ],
                                                                 ),
+                                                                ...payDebt(),
                                                             ],
                                                             [
                                                                 rawBlock(
@@ -616,7 +595,14 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                                                                         null,
                                                                         null,
                                                                     ],
-                                                                    [matchedSecond(), plainSecond(false)],
+                                                                    [
+                                                                        matchedSecond(),
+                                                                        [
+                                                                            plainDebt(number(1)),
+                                                                            ...recordDebt(firstDip),
+                                                                            ...payDebt(),
+                                                                        ],
+                                                                    ],
                                                                 ),
                                                             ],
                                                         ],
@@ -674,8 +660,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                                     ],
                                     [
                                         rawBlock(
-                                            '_if',
-                                            [compare(selfY(), 'LESS', number(0)), null],
+                                            'if_else',
+                                            [compare(selfY(), 'LESS', number(0)), null, null],
                                             [
                                                 [
                                                     rawBlock(
@@ -683,20 +669,23 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                                                         [compare(floorTick(), 'GREATER', number(0)), null],
                                                         [
                                                             [
-                                                                rawBlock('locate_y', [floorTick(), null]),
+                                                                rawBlock('locate_y', [
+                                                                    calc(
+                                                                        coordinate(
+                                                                            ids.probeObjectId,
+                                                                            'direction',
+                                                                        ),
+                                                                        'DIVIDE',
+                                                                        number(1000),
+                                                                    ),
+                                                                    null,
+                                                                ]),
                                                                 rawBlock('direction_absolute', [
                                                                     calc(
-                                                                        quotient(
-                                                                            calc(
-                                                                                calc(
-                                                                                    number(1),
-                                                                                    'DIVIDE',
-                                                                                    floorTick(),
-                                                                                ),
-                                                                                'PLUS',
-                                                                                number(0.5),
-                                                                            ),
-                                                                            number(1),
+                                                                        calc(
+                                                                            rateMark(),
+                                                                            'MULTI',
+                                                                            number(256),
                                                                         ),
                                                                         'MINUS',
                                                                         number(1),
@@ -708,19 +697,14 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                                                         ],
                                                     ),
                                                 ],
+                                                [rawBlock('locate_y', [number(-1), null])],
                                             ],
-                                        ),
-
-                                        rawBlock(
-                                            '_if',
-                                            [compare(selfY(), 'EQUAL', number(0)), null],
-                                            [[rawBlock('locate_y', [number(-1), null])]],
                                         ),
                                     ],
                                 ],
                             ),
                             rawBlock('rotate_absolute', [second(), null]),
-                            rawBlock('locate_x', [number(0), null]),
+                            rawBlock('locate_x', [calc(number(0), 'MINUS', rateMark()), null]),
                         ],
                     ],
                 ),
@@ -742,7 +726,9 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                 : []),
             [
                 event('when_message_cast', [null, sampleMessageId], 144),
-                rawBlock('locate_xy', [number(0), number(0), null]),
+                spec.carry
+                    ? rawBlock('locate_x', [number(0), null])
+                    : rawBlock('locate_xy', [number(0), number(0), null]),
                 rawBlock('move_xy_time', [number(1), number(1), number(0), null]),
             ],
 
@@ -751,14 +737,28 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                       event('when_message_cast', [null, sampleMessageId], 256),
                       rawBlock(
                           '_if',
-                          [compare(estimate(), 'LESS_OR_EQUAL', number(0)), null],
+                          [compare(selfY(), 'NOT_EQUAL', nominalTick()), null],
                           [
                               [
-                                  rawBlock('rotate_absolute', [
-                                      calc(nominalTick(), 'MULTI', number(1000)),
+                                  rawBlock('locate_y', [nominalTick(), null]),
+                                  capTick(),
+
+                                  rawBlock('direction_absolute', [
+                                      calc(selfY(), 'MULTI', number(1000)),
                                       null,
                                   ]),
-                                  rawBlock('set_variable', [service.stateEntryId, nominalTick(), null]),
+                                  rawBlock('rotate_absolute', [
+                                      calc(
+                                          quotient(
+                                              calc(calc(number(1), 'DIVIDE', selfY()), 'PLUS', number(0.5)),
+                                              number(1),
+                                          ),
+                                          'DIVIDE',
+                                          number(256),
+                                      ),
+                                      null,
+                                  ]),
+                                  setTick(),
                               ],
                           ],
                       ),
@@ -860,6 +860,37 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
         };
     };
 
+    const clockShapeOf = (model, service, ids) => {
+        const label = localizedServiceLabel(service.labels);
+        if (
+            model?.objectType !== 'textBox' ||
+            model.lock !== true ||
+            model.entity?.visible !== false ||
+            model.name !== label ||
+            model.text !== label
+        )
+            return null;
+
+        if (Object.hasOwn(model.entity, 'text') && model.entity.text !== label) return null;
+        try {
+            const script = JSON.parse(model.script);
+            const edited = (node) =>
+                Array.isArray(node)
+                    ? node.some(edited)
+                    : Boolean(
+                          node?.type &&
+                          (node.comment ||
+                              node.extensions?.length ||
+                              node.disabled ||
+                              edited(node.params) ||
+                              edited(node.statements)),
+                      );
+            if (edited(script)) return null;
+            return hostClockShapeMark(canonical(hostScriptShape(script)), service, ids);
+        } catch {
+            return null;
+        }
+    };
     const hostServiceObjectMatches = (
         object,
         service,
@@ -889,14 +920,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
         const retired = HOST_CLOCK_RETIRED_SHAPES[variant];
         if (retired) {
             if (projectSampleMessageId || hostServiceObjectMatches(object, service)) return false;
-            try {
-                return (
-                    hostClockShapeMark(canonical(hostScriptShape(JSON.parse(model.script))), service, ids) ===
-                    retired[role]
-                );
-            } catch {
-                return false;
-            }
+            return clockShapeOf(model, service, ids) === retired[role];
         }
         try {
             actualScripts = JSON.parse(model.script);
@@ -918,5 +942,6 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
         serviceBlockIds,
         hostServiceObjectModel,
         hostServiceObjectMatches,
+        clockShapeOf,
     };
 });

@@ -379,14 +379,19 @@
         if (!needed.size) return base;
         const ids = new Set(base.objects.map((item) => item?.id));
         const scenes = new Set(base.scenes.map((scene) => scene?.id));
+
+        const last = new Map();
+        base.objects.forEach((item, index) => {
+            if (needed.has(item?.scene)) last.set(item.scene, index);
+        });
         const objects = [];
-        for (const item of base.objects) {
+        base.objects.forEach((item, index) => {
+            objects.push(item);
             const id = item?.scene;
-            if (typeof id === 'string' && needed.delete(id) && scenes.has(id) && !ids.has(PREFIX + id)) {
+            if (last.get(id) === index && typeof id === 'string' && scenes.has(id) && !ids.has(PREFIX + id)) {
                 objects.push(drawer(id));
             }
-            objects.push(item);
-        }
+        });
         if (objects.length === base.objects.length) return base;
         return { ...base, objects, functions: shared ? functions : [...functions, frameFunction()] };
     };
@@ -401,16 +406,21 @@
         if (next === project || !fn || essenceOf(fn.content) !== CURRENT_FUNCTION) return next;
         const required = next.objects.filter(isDrawer);
 
-        return current.length &&
-            required.length === current.length &&
-            current.every(
+        if (
+            !current.length ||
+            required.length !== current.length ||
+            !current.every(
                 (item, i) =>
                     item.id === required[i].id &&
                     essenceOf(item.script) === CURRENT_SCRIPT &&
                     boldFont(item.entity?.font),
             )
-            ? project
-            : next;
+        )
+            return next;
+        if (objects.every((item, i) => item?.id === next.objects[i]?.id)) return project;
+
+        const existing = new Map(current.map((item) => [item.id, item]));
+        return { ...project, objects: next.objects.map((item) => existing.get(item?.id) || item) };
     };
 
     const owned = { drawers: new Set(), fn: false };

@@ -24,6 +24,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-lifecy
         hostScriptShape,
         hostServiceObjectModel,
         hostServiceMessageName,
+        upgradeStoredClocks,
         serviceObjectModel,
         serviceLeadObjectModel,
         serviceAdapterModel,
@@ -49,7 +50,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-lifecy
                 if (!Array.isArray(artifact?.objects) || !Array.isArray(artifact?.messages)) {
                     return { artifact, changed: false, detail: { status: 'UNCHANGED' } };
                 }
-                let changed = false;
+                let changed = upgradeStoredClocks(artifact, states);
                 for (const packageState of states) {
                     const plan = packageState.plan;
                     const hostServices = legacyEmbeddedHostServices(plan);
