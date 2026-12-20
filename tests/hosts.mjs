@@ -4,6 +4,163 @@ import { createContext, runInContext } from 'node:vm';
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
+export async function verifyManagerLauncher(read) {
+    const source = await read('entry/host.js');
+    const nodes = new Map(), ports = [], timers = new Map(), progress = [];
+    const id = 'entryroot-plugin-manager-button';
+    const attach = node => {
+        nodes.set(node.id, node);
+        node.isConnected = true;
+        return node;
+    };
+    class Element {
+        constructor(tag) {
+            this.tagName = tag.toUpperCase();
+            this.events = new Map();
+            this.dataset = {};
+            this.style = {};
+        }
+        setAttribute(key, value) { this[key] = value; }
+        removeAttribute(key) { delete this[key]; }
+        addEventListener(type, fn) { this.events.set(type, fn); }
+        insertAdjacentElement(where, node) {
+            assert.equal(where, 'afterend');
+            node.parentElement = this.parentElement;
+            node.previousElementSibling = this;
+            attach(node);
+        }
+        appendChild(node) { return attach(node); }
+        append() {}
+        remove() { nodes.delete(this.id); this.isConnected = false; }
+        focus() { document.activeElement = this; }
+    }
+    const input = new Element('input');
+    input.parentElement = new Element('div');
+    const documentListeners = new Map();
+    const document = {
+        body: { inert: false, querySelectorAll: () => [] },
+        head: new Element('head'), documentElement: new Element('html'),
+        getElementById: key => nodes.get(key), createElement: tag => new Element(tag),
+        querySelector: selector => selector.startsWith('#common_srch') ? input : null,
+        querySelectorAll: () => [],
+        addEventListener(type, fn) { documentListeners.set(type, fn); },
+    };
+    let redraw;
+    const runtime = {
+        id: 'local', getURL: name => 'https://extension.test/' + name,
+        onMessage: { addListener() {} },
+        connect() {
+            const port = {
+                sent: [], postMessage: data => port.sent.push(data),
+                onMessage: { addListener(fn) { port.receive = fn; } },
+                onDisconnect: { addListener(fn) { port.close = fn; } },
+            };
+            ports.push(port);
+            return port;
+        },
+    };
+    const progressEvents = new Map();
+    class ModalProgress {
+        constructor({ props }) {
+            this.container = new Element('div');
+            this.container.id = 'progress';
+            const title = { textContent: props.title, style: {} };
+            this.container.querySelector = selector => selector.includes('title') ? title : this.container;
+        }
+        remove() { this.container.remove(); }
+    }
+    const progressWindow = { addEventListener(type, fn) { progressEvents.set(type, fn); } };
+    runInContext((await read('entry/progress-main.js')).toString(),
+        createContext({ document, Element, window: progressWindow, EntryTool: { ModalProgress } }));
+    const title = () => nodes.get('progress')?.querySelector('title').textContent;
+    const context = createContext({
+        document, chrome: { runtime }, Element, URL, Event,
+        window: { addEventListener() {}, dispatchEvent(e) {
+            progress.push(e.type);
+            progressEvents.get(e.type)?.();
+        } },
+        requestAnimationFrame: fn => fn(),
+        setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
+        clearTimeout(fn) { timers.delete(fn); },
+        MutationObserver: class { constructor(fn) { redraw = () => fn([{ target: input }]); } observe() {} },
+    });
+    runInContext(source.toString(), context);
+    const click = (trusted = true, target = nodes.get(id)) =>
+        documentListeners.get('click')({ isTrusted: trusted, currentTarget: document, target });
+    const actions = () => ports.flatMap(p => p.sent.map(m => m.type));
+    const replace = (frame = true) => {
+        const old = nodes.get(id);
+        old.remove();
+        const copy = new Element('button');
+        copy.id = id;
+        copy.disabled = old.disabled;
+        input.insertAdjacentElement('afterend', copy);
+        if (frame) redraw();
+    };
+    await click(false);
+    const duplicate = new Element('button');
+    duplicate.id = id;
+    duplicate.parentElement = input.parentElement;
+    await click(true, duplicate);
+    assert.deepEqual(actions(), ['HOST_CODE_READY']);
+    ports[0].close();
+    const opening = click();
+    await settle();
+    assert.deepEqual(actions(), ['HOST_CODE_READY', 'HOST_OPEN'], '관리 창을 열 때 작품을 다시 표시하지 않습니다.');
+    assert.ok(nodes.get(id).disabled);
+    const [show, delay] = [...timers].sort((a, b) => a[1] - b[1])[0];
+    assert.ok(delay <= 250, '응답이 지연될 때 진행 표시가 떠야 합니다.');
+    timers.delete(show);
+    show();
+    assert.deepEqual(progress, ['entryroot/manager-progress-show']);
+    assert.match(title(), /관리 창/);
+    progressEvents.get('entryroot/plugin-progress-show')();
+    assert.match(title(), /적용/);
+    progressEvents.get('entryroot/plugin-progress-hide')();
+    assert.match(title(), /관리 창/);
+    replace();
+    await click();
+    assert.equal(actions().length, 2, '연속 클릭은 같은 열기 요청을 공유합니다.');
+    const first = ports.at(-1);
+    first.close();
+    await settle();
+    assert.deepEqual(actions().slice(1), ['HOST_OPEN', 'HOST_OPEN'], '연결이 끊긴 열기 요청만 한 번 다시 보냅니다.');
+    assert.equal(timers.size, 1);
+    const [expire, limit] = [...timers][0];
+    assert.ok(limit > 0 && limit <= 10000);
+    progressEvents.get('entryroot/plugin-progress-show')();
+    timers.delete(expire);
+    expire();
+    await opening;
+    assert.equal(nodes.get(id).disabled, false);
+    assert.ok(nodes.has('entryroot-plugin-manager-error'));
+    assert.equal(runInContext('pending.size', context), 0);
+    assert.equal(actions().length, 3);
+    assert.deepEqual(progress, ['entryroot/manager-progress-show', 'entryroot/manager-progress-hide']);
+    assert.match(title(), /적용/);
+    progressEvents.get('entryroot/plugin-progress-hide')();
+    assert.equal(title(), undefined);
+    runInContext('closeHostError()', context);
+    assert.equal(document.body.inert, false);
+    replace(false);
+    const again = click();
+    await settle();
+    const last = ports.at(-1);
+    assert.equal(actions().length, 4, '버튼을 교체한 뒤 첫 화면 갱신 전의 클릭도 처리합니다.');
+    redraw();
+    const respond = (msg, code) => last.receive({ requestId: msg.requestId, ok: false, code });
+    respond(last.sent.at(-2), 'OLD_RESPONSE');
+    await settle();
+    assert.ok(nodes.get(id).disabled);
+    respond(last.sent.at(-1), 'AUTH_UNTRUSTED_SOURCE');
+    await again;
+    assert.equal(actions().length, 4);
+    assert.equal(nodes.get(id).disabled, false);
+    assert.equal(timers.size, 0);
+    assert.equal(progress.length, 2);
+    return { name: 'manager-launcher', cases: 12 };
+}
+
 export async function verifyHost(read, name) {
     const [router, host] = await Promise.all([
         read('foundation/host-action-router.js'), read('foundations/' + name + '/host.js'),

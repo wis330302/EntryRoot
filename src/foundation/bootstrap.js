@@ -326,22 +326,22 @@ function blockAdmissionForPresentation(source, admitted, block) {
     return pending;
 }
 
-void officialPackageRecordsPromise
-    .then(async (records) => {
-        for (const record of records) {
-            try {
-                const admitted = await admitApprovedRecord(record);
-                const block =
-                    admitted.providerId === BLOCK_PACKAGE_PROVIDER_ID
-                        ? admitted
-                        : admitted.normalizedDocument?.resources?.find(
-                              (item) => item.foundation === BLOCK_DATA_FOUNDATION_ID,
-                          );
-                if (block) await blockAdmissionForPresentation(record, admitted, block);
-            } catch {}
-        }
-    })
-    .catch(() => {});
+let presentationWarmup;
+async function warmPresentation() {
+    const records = await officialPackageRecordsPromise;
+    for (const record of records) {
+        try {
+            const admitted = await admitApprovedRecord(record);
+            const block =
+                admitted.providerId === BLOCK_PACKAGE_PROVIDER_ID
+                    ? admitted
+                    : admitted.normalizedDocument?.resources?.find(
+                          (item) => item.foundation === BLOCK_DATA_FOUNDATION_ID,
+                      );
+            if (block) await blockAdmissionForPresentation(record, admitted, block);
+        } catch {}
+    }
+}
 
 // 같은 ID의 동봉 패키지와 설치본이 동시에 팔레트에 나타나지 않도록 한다.
 async function listApprovedPackageRecords() {
@@ -1629,8 +1629,22 @@ chrome.runtime.onConnect.addListener((port) => {
                         panelTargets.set(panelToken, state);
                     }
                     if (message.type === 'HOST_CODE_READY') {
-                        void state.codeSession.start().catch(() => {});
-                        port.postMessage({ requestId: message.requestId, ok: true, result: {} });
+                        state.codeReady ??= state.codeSession.start();
+                        const { requestId } = message;
+                        void state.codeReady
+                            .then(
+                                () => port.postMessage({ requestId, ok: true, result: {} }),
+                                () =>
+                                    port.postMessage({
+                                        requestId,
+                                        ok: false,
+                                        code: 'FOUNDATION_INTERNAL_FAILURE',
+                                    }),
+                            )
+                            .catch(() => {});
+                        presentationWarmup ??= state.codeReady
+                            .then(warmPresentation, warmPresentation)
+                            .catch(() => {});
                         return;
                     }
                     if (message.type === 'HOST_HELLO') {

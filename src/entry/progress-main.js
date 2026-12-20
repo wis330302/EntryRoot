@@ -3,6 +3,8 @@
 (() => {
     const SHOW = 'entryroot/plugin-progress-show';
     const HIDE = 'entryroot/plugin-progress-hide';
+    const MANAGER_SHOW = 'entryroot/manager-progress-show';
+    const MANAGER_HIDE = 'entryroot/manager-progress-hide';
 
     const SAVE_SHOW = 'entryroot/save-progress-show';
     const SAVE_HIDE = 'entryroot/save-progress-hide';
@@ -10,6 +12,8 @@
 
     const SAVE_MIN_VISIBLE_MS = 500;
     let progress = null;
+    let applying = false;
+    let opening = false;
     let saving = null;
     let savingShownAt = 0;
     let savingTimer = 0;
@@ -25,8 +29,17 @@
         container?.remove();
     }
 
-    function show() {
-        if (progress || !document.body) return;
+    function updateProgress() {
+        if (!applying && !opening) return hide();
+        const message = applying
+            ? '작품에 플러그인을 적용하고 있습니다.'
+            : '플러그인 관리 창을 열고 있습니다.';
+        if (progress) {
+            const label = progress.container?.querySelector('[class*="title___"]');
+            if (label && label.textContent !== message) label.textContent = message;
+            return;
+        }
+        if (!document.body) return;
         const NativeProgress = globalThis.EntryTool?.ModalProgress;
         if (typeof NativeProgress !== 'function') return;
         let next;
@@ -34,7 +47,7 @@
             next = new NativeProgress({
                 props: {
                     type: 'progress',
-                    title: '작품에 플러그인을 적용하고 있습니다.',
+                    title: message,
                     theme: 'entry',
                 },
             });
@@ -120,9 +133,26 @@
         else savingTimer = setTimeout(removeSaving, wait);
     }
 
-    window.addEventListener(SHOW, show);
-    window.addEventListener(HIDE, hide);
-    window.addEventListener('pagehide', hide);
+    window.addEventListener(SHOW, () => {
+        applying = true;
+        updateProgress();
+    });
+    window.addEventListener(HIDE, () => {
+        applying = false;
+        updateProgress();
+    });
+    window.addEventListener(MANAGER_SHOW, () => {
+        opening = true;
+        updateProgress();
+    });
+    window.addEventListener(MANAGER_HIDE, () => {
+        opening = false;
+        updateProgress();
+    });
+    window.addEventListener('pagehide', () => {
+        applying = opening = false;
+        hide();
+    });
     window.addEventListener(SAVE_SHOW, showSaving);
     window.addEventListener(SAVE_HIDE, hideSaving);
     window.addEventListener('pagehide', removeSaving);

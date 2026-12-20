@@ -1,5 +1,5 @@
 import test from 'node:test';
-import { verifyHost, verifySelection, verifyLoadIsolation } from './hosts.mjs';
+import { verifyHost, verifySelection, verifyLoadIsolation, verifyManagerLauncher } from './hosts.mjs';
 import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -24,6 +24,7 @@ import { OFFICIAL_PACKAGES } from '../dist/official/packages.mjs';
 import { contentScriptsManifest } from '../dist/official/page-scripts.mjs';
 
 const read = (path) => readFile(new URL('../dist/' + path, import.meta.url));
+test('플러그인 버튼을 다시 그리거나 워커가 재시작해도 열기 요청을 복구한다', () => verifyManagerLauncher(read));
 const io = { readDescriptor: read };
 const digest = await sha256Hex(await read('sdk/catalog.mjs'));
 const admit = (bytes, official = false) =>

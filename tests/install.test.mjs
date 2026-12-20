@@ -159,7 +159,6 @@ const visit = (id) => connect('entryroot.host', tab.url, 0, id);
 async function enter(id) {
     const client = visit(id);
     for (let i = 0; i < 2; i++) assert.ok((await client('HOST_CODE_READY')).ok);
-    await new Promise((resolve) => setTimeout(resolve, 20));
 }
 await test('ERP를 검토하고 승인한 후에만 해당 편집기에서 실행한다', async () => {
     assert.equal(connect('entryroot.host', 'https://playentry.org/project/a', 0, 'outside'), null);

@@ -110,6 +110,15 @@ try {
     await page.locator('#entryroot-plugin-manager-surface iframe').waitFor({ state: 'hidden' });
     assert.equal(await projectState(), initial);
     log('empty-library', 'unchanged');
+    const launcher = page.locator('#entryroot-plugin-manager-button');
+    await launcher.evaluate(button => button.replaceWith(button.cloneNode(true)));
+    await launcher.press('Enter');
+    await panel.locator('#choose-files:enabled').waitFor();
+    await panel.locator('#close').click();
+    await page.locator('#entryroot-plugin-manager-surface').waitFor({ state: 'detached' });
+    assert.ok(await launcher.evaluate(button => document.activeElement === button && !button.disabled));
+    assert.equal(await projectState(), initial);
+    log('recreated-launcher', 'keyboard, focus, unchanged project');
     const original = JSON.parse(fs.readFileSync(sample));
     await page.addStyleTag({ content: '.imbtn_pop_back__test { background-image: url("data:image/png;base64,YWJj"); }' });
     await open();

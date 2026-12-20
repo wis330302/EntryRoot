@@ -4,6 +4,7 @@ const BUTTON_ID = 'entryroot-plugin-manager-button';
 const STYLE_ID = 'entryroot-plugin-manager-host-style';
 const SURFACE_ID = 'entryroot-plugin-manager-surface';
 const ERROR_ID = 'entryroot-plugin-manager-error';
+const MANAGER_TIMEOUT_MS = 10000;
 const ENTRY_FILE_INPUT = '#common_srch input[type="file"][accept=".ent"]';
 const ENTRY_BLOCK_CATEGORY_ANCHOR = '#entryCategorystart';
 const PRESENTATION_SETTLE_MS = 400;
@@ -16,6 +17,8 @@ const PLUGIN_PROGRESS_MAX_MS = 9000;
 const PLUGIN_PROGRESS_PRESENTING_MAX_MS = 60000;
 const PLUGIN_PROGRESS_SHOW = 'entryroot/plugin-progress-show';
 const PLUGIN_PROGRESS_HIDE = 'entryroot/plugin-progress-hide';
+const MANAGER_PROGRESS_SHOW = 'entryroot/manager-progress-show';
+const MANAGER_PROGRESS_HIDE = 'entryroot/manager-progress-hide';
 const PLUGIN_PRESENTATION_START = 'entryroot/plugin-presentation-start';
 const PLUGIN_PRESENTATION_END = 'entryroot/plugin-presentation-end';
 const PACKAGE_ICON_URL = chrome.runtime.getURL('entry/plugin-package-on.svg');
@@ -32,6 +35,7 @@ let presentationTimer = null;
 let priorFocus = null;
 let priorBodyInert = null;
 let openingSurface = null;
+let managerOpening = false;
 let errorReturnFocus = null;
 let errorBodyInert = null;
 let contextInvalid = false;
@@ -216,7 +220,7 @@ function connect() {
         try {
             disconnectMessage = chrome.runtime.lastError?.message || '';
         } catch {}
-        const interrupted = Boolean(document.getElementById(SURFACE_ID));
+        const interrupted = !managerOpening && Boolean(document.getElementById(SURFACE_ID));
         const returnFocus = priorFocus;
         if (isContextInvalidError(disconnectMessage)) {
             stopInvalidContext(new Error(disconnectMessage));
@@ -240,7 +244,8 @@ function connect() {
 }
 
 function request(type, payload = {}) {
-    return new Promise((resolve, reject) => {
+    let timer;
+    const response = new Promise((resolve, reject) => {
         let connection;
         try {
             connection = connect();
@@ -251,6 +256,11 @@ function request(type, payload = {}) {
         }
         const requestId = String(++nextRequestId);
         pending.set(requestId, { resolve, reject });
+        if (type === 'HOST_OPEN') {
+            timer = setTimeout(() => {
+                if (pending.delete(requestId)) reject(new Error('FOUNDATION_OPEN_TIMEOUT'));
+            }, MANAGER_TIMEOUT_MS);
+        }
         try {
             connection.postMessage({ requestId, type, payload });
         } catch (error) {
@@ -263,6 +273,7 @@ function request(type, payload = {}) {
             reject(contextInvalid ? contextInvalidError() : error);
         }
     });
+    return timer === undefined ? response : response.finally(() => clearTimeout(timer));
 }
 
 let helloInFlight = false;
@@ -387,6 +398,7 @@ function closeSurface(error) {
     if (priorBodyInert !== null && document.body) document.body.inert = priorBodyInert;
     priorBodyInert = null;
     if (priorFocus?.isConnected) priorFocus.focus();
+    else if (priorFocus?.id === BUTTON_ID) document.getElementById(BUTTON_ID)?.focus();
     priorFocus = null;
 }
 
@@ -552,7 +564,10 @@ function openSurface(url, surfaceNonce, returnFocus) {
             );
             resolve();
         };
-        const timer = setTimeout(() => abort(new Error('FOUNDATION_SURFACE_READY_TIMEOUT')), 10000);
+        const timer = setTimeout(
+            () => abort(new Error('FOUNDATION_SURFACE_READY_TIMEOUT')),
+            MANAGER_TIMEOUT_MS,
+        );
         openingSurface = { surface, abort };
         frame.addEventListener('error', onError, { once: true });
         window.addEventListener('message', onReady);
@@ -561,23 +576,50 @@ function openSurface(url, surfaceNonce, returnFocus) {
     });
 }
 
+function syncManagerButton(button) {
+    if (!button || button.disabled === managerOpening) return;
+    button.disabled = managerOpening;
+    if (managerOpening) button.setAttribute('aria-busy', 'true');
+    else button.removeAttribute('aria-busy');
+}
+
 async function activate(event) {
-    if (!event.isTrusted || document.getElementById(SURFACE_ID)) return;
-    const button = event.currentTarget;
+    if (!event.isTrusted || managerOpening || document.getElementById(SURFACE_ID)) return;
+    const button = event.target;
+    if (
+        button.tagName !== 'BUTTON' ||
+        button !== document.getElementById(BUTTON_ID) ||
+        button.parentElement !== document.querySelector(ENTRY_FILE_INPUT)?.parentElement
+    )
+        return;
     if (contextInvalid) {
         showHostError(button);
         return;
     }
-    button.disabled = true;
+    managerOpening = true;
+    syncManagerButton(button);
+    let progressTimer = setTimeout(() => {
+        progressTimer = null;
+        window.dispatchEvent(new Event(MANAGER_PROGRESS_SHOW));
+    }, PLUGIN_PROGRESS_DELAY_MS);
     try {
-        await ensureHost();
-        const result = await request('HOST_OPEN');
-        await openSurface(result.indexUrl, result.surfaceNonce, button);
+        for (let attempt = 0; ; attempt++) {
+            try {
+                const result = await request('HOST_OPEN');
+                await openSurface(result.indexUrl, result.surfaceNonce, document.getElementById(BUTTON_ID));
+                break;
+            } catch (error) {
+                if (attempt || contextInvalid || port) throw error;
+            }
+        }
     } catch {
         closeSurface();
-        showHostError(button);
+        showHostError(document.getElementById(BUTTON_ID) || button);
     } finally {
-        button.disabled = false;
+        if (progressTimer === null) window.dispatchEvent(new Event(MANAGER_PROGRESS_HIDE));
+        else clearTimeout(progressTimer);
+        managerOpening = false;
+        syncManagerButton(document.getElementById(BUTTON_ID));
     }
 }
 
@@ -604,6 +646,9 @@ function ensureStyle() {
     border-radius: 4px;
     outline: 2px solid #fff;
     outline-offset: 2px;
+}
+#${BUTTON_ID}:disabled {
+    cursor: progress;
 }
 #${ERROR_ID} {
     position: fixed;
@@ -670,9 +715,10 @@ function ensureButton() {
         button.type = 'button';
         button.title = '플러그인 파일 관리 (.erp)';
         button.setAttribute('aria-label', '플러그인 파일 관리 (.erp)');
-        button.addEventListener('click', activate);
         input.insertAdjacentElement('afterend', button);
     }
+    if (button.tagName !== 'BUTTON' || button.parentElement !== input.parentElement) return false;
+    syncManagerButton(button);
     return true;
 }
 
@@ -723,8 +769,10 @@ document.addEventListener(
 document.addEventListener(
     'click',
     (event) => {
-        if (!(event.target instanceof Element) || !event.target.closest('#entryPictureTab, #entryCodeTab'))
-            return;
+        if (!(event.target instanceof Element)) return;
+
+        if (event.target.id === BUTTON_ID) return activate(event);
+        if (!event.target.closest('#entryPictureTab, #entryCodeTab')) return;
 
         setTimeout(() => schedulePresentation(0), 0);
     },
