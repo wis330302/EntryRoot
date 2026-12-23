@@ -1219,7 +1219,7 @@
     };
 
     const FLOW_TYPE = /^entryroot_flow_[0-9a-f]{24}_([a-z][a-z0-9_]*)$/;
-    const FLOW_TOKEN = /entryroot_flow_[0-9a-f]{24}_[a-z_]+/g;
+    const FLOW_TOKEN = /entryroot_flow_[0-9a-f]{24}_[a-z][a-z0-9_]*/g;
     const flowHolders = (artifact) =>
         [
             ...(Array.isArray(artifact?.objects) ? artifact.objects : []).map((item) => [item, 'script']),
@@ -1254,6 +1254,7 @@
             }
             if (Array.isArray(value.params)) visit(value.params);
             if (Array.isArray(value.statements)) visit(value.statements);
+            if (Array.isArray(value._backupParams)) visit(value._backupParams);
         };
         for (const [holder, key] of flowHolders(artifact)) {
             const current = holder[key];
@@ -1274,47 +1275,44 @@
         }
         return lowered;
     };
-    const hasMissingFlowBlocks = (artifact) => {
-        const blocks = globalThis.Entry?.block || {};
-        for (const [holder, key] of flowHolders(artifact)) {
-            const current = holder[key];
-            const text = typeof current === 'string' ? current : current ? nativeStringify(current) : '';
-            if (!text.includes('entryroot_flow_')) continue;
-            for (const found of text.matchAll(FLOW_TOKEN)) if (!blocks[found[0]]) return true;
-        }
-        return false;
-    };
-    const recoverFlowBlocks = (artifact, pending, backup = false) => {
-        if (!pending.length) return artifact;
-        const owner = globalThis[Symbol.for('entryroot.flow-choices/1')];
-        try {
-            return owner?.recoverUncompiled?.(artifact, pending, backup) ?? artifact;
-        } catch {
-            return artifact;
-        }
-    };
 
-    const lowerMissingFlowBlocks = (source) => {
-        try {
-            if (!hasMissingFlowBlocks(source)) return source;
-            const copy = clone(source);
-            const pending = [];
-            const lowered = lowerFlowBlocks(copy, true, pending);
-            const recovered = recoverFlowBlocks(copy, pending);
-            return lowered || recovered !== copy ? recovered : source;
-        } catch {
-            return source;
+    // 자동 백업과 저장본, 편집 도구가 준비되기 전에 여는 작품에도 같은 선택 규칙을 적용한다.
+    const lowerEditorChoices = (source, opening = false) => {
+        const blocks = globalThis.Entry?.block || {};
+        let flows = false,
+            fields = false;
+        for (const [holder, key] of flowHolders(source)) {
+            const raw = holder[key];
+            const text = typeof raw === 'string' ? raw : raw ? nativeStringify(raw) : '';
+            if (!text.includes('entryroot_')) continue;
+            if (!flows && text.includes('entryroot_flow_')) {
+                flows = !opening || [...text.matchAll(FLOW_TOKEN)].some((match) => !blocks[match[0]]);
+            }
+            fields ||= /"entryroot_(?!flow_)[a-z][a-z0-9_]*"/.test(text);
+            if (flows && fields) break;
         }
-    };
-    // 저장본에 남은 흐름 선택 블록을 엔트리가 읽을 수 있는 형식으로 바꾼다.
-    const lowerUncompiledFlowBlocks = (artifact, backup = false) => {
+        let artifact = source;
+        if (fields) {
+            const values = globalThis[Symbol.for('entryroot.value-choices/1')];
+            artifact = values?.recoverUncompiled?.(source) ?? source;
+        }
+        if (!flows) return artifact;
+        const work = opening ? clone(artifact) : artifact;
         const pending = [];
-        try {
-            lowerFlowBlocks(artifact, false, pending);
-        } catch {
-            return artifact;
+        const lowered = lowerFlowBlocks(work, opening, pending);
+        if (pending.length) {
+            const owner = globalThis[Symbol.for('entryroot.flow-choices/1')];
+            const output = owner?.recoverUncompiled?.(work, pending);
+            if (output && output !== work) return output;
         }
-        return recoverFlowBlocks(artifact, pending, backup);
+        return lowered ? work : artifact;
+    };
+    const finishExport = (source, mode, failed = false) => {
+        const artifact = lowerEditorChoices(source);
+        if (mode === 'save' && !failed) compactArtifact(artifact);
+        if (mode === 'save' || failed || artifact !== source) checkOutput(artifact, mode);
+        ownedArtifacts.add(artifact);
+        return artifact;
     };
 
     const backupNotes = () => {
@@ -1366,15 +1364,10 @@
             if (exportPassDepth) return Reflect.apply(baseExport, this, args);
             const source = withNativeStringify(() => passExport(() => Reflect.apply(baseExport, this, args)));
             if (!source || typeof source !== 'object') return source;
-            if (!transforms.size) {
-                const output = lowerUncompiledFlowBlocks(source);
-                compactArtifact(output);
-                ownedArtifacts.add(output);
-                return output;
-            }
+            if (!transforms.size) return finishExport(source, 'save');
 
             if (!siteSaving() && exportIntent() === 'backup') {
-                let backup = lowerUncompiledFlowBlocks(source, true);
+                let backup = source;
                 let failed = false;
                 for (const [id, record] of [...transforms.entries()].sort((left, right) =>
                     left[0].localeCompare(right[0], 'en'),
@@ -1391,13 +1384,7 @@
                 }
                 const notes = backupNotes();
                 if (notes) backup[BACKUP_NOTES] = notes;
-
-                if (failed) {
-                    backup = lowerUncompiledFlowBlocks(backup);
-                    checkOutput(backup, 'backup');
-                }
-                ownedArtifacts.add(backup);
-                return backup;
+                return finishExport(backup, 'backup', failed);
             }
 
             let artifact;
@@ -1460,17 +1447,10 @@
                 for (const [id, record] of transforms) {
                     report(record, { status: 'FAILED', id, code });
                 }
-                const output = lowerUncompiledFlowBlocks(source);
-                checkOutput(output, 'save');
-                ownedArtifacts.add(output);
-                return output;
+                return finishExport(source, 'save', true);
             }
             for (const [record, event] of pendingReports) report(record, event);
-            artifact = lowerUncompiledFlowBlocks(artifact);
-            compactArtifact(artifact);
-            checkOutput(artifact, 'save');
-            ownedArtifacts.add(artifact);
-            return artifact;
+            return finishExport(artifact, 'save');
         };
         Object.defineProperty(wrappedExport, '__entryRootArtifactCompiler', { value: true });
         Object.defineProperty(wrappedExport, '__entryRootRawExport', { value: baseExport });
@@ -1488,7 +1468,7 @@
             const preferredId = typeof input?.interface?.object === 'string' ? input.interface.object : null;
             const finish = (result) =>
                 revision && afterProjectLoad ? notifyLoaded(Entry, revision, preferredId, result) : result;
-            const source = loadPassDepth ? input : lowerMissingFlowBlocks(input);
+            const source = loadPassDepth ? input : lowerEditorChoices(input, true);
             if (loadPassDepth || !source || typeof source !== 'object' || !transforms.size) {
                 const plain =
                     loadPassDepth || !source || typeof source !== 'object'
@@ -1599,7 +1579,7 @@
             verbatimEntry = Entry;
             try {
                 const result = passLoad(() =>
-                    Reflect.apply(Entry.loadProject, Entry, [lowerMissingFlowBlocks(project), ...args]),
+                    Reflect.apply(Entry.loadProject, Entry, [lowerEditorChoices(project, true), ...args]),
                 );
                 if (typeof result?.then === 'function') result.then(undefined, undo);
                 return result;

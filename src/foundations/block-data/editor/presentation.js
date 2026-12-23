@@ -236,6 +236,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
                     }) || null
                 );
             };
+            const bindings = globalThis[Symbol.for('entryroot.choice-bindings/1')];
             const flowSpecification = presentedPackages.flatMap((item) =>
                 (item.flowChoices || [])
                     .filter(
@@ -254,50 +255,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
                                 fieldType: 'EntryRootAdapterChoice',
                             };
                         }
-                        if (choice.kind === 'frame') {
-                            const claim = (capability, binding) =>
-                                capability === null
-                                    ? null
-                                    : item.plan.provides.find(
-                                          (entry) =>
-                                              entry.capability === capability && entry.binding === binding,
-                                      ) || null;
-                            const cells = (pair) => {
-                                if (!pair) return null;
-                                const own = claim(pair.self, 'object');
-                                const shared = claim(pair.shared, 'package');
-                                return {
-                                    self:
-                                        own &&
-                                        Number.isInteger(own.index) &&
-                                        /^ers0r[0-9a-f]{24}[0-9a-z]{4}$/.test(String(own.entryId))
-                                            ? {
-                                                  prefix: own.entryId.slice(5, 29),
-                                                  suffix: own.entryId.slice(-4),
-                                                  index: own.index,
-                                              }
-                                            : null,
-                                    shared: !shared
-                                        ? null
-                                        : shared.index === undefined
-                                          ? { kind: 'variable', entryId: shared.entryId }
-                                          : { kind: 'list', entryId: shared.entryId, index: shared.index },
-                                };
-                            };
-                            return {
-                                ownerKey: item.plan.package.admittedDigest,
-                                kind: 'frame',
-                                nativeBlock: choice.nativeBlock,
-                                template: choice.template,
-                                options: choice.options,
-                                selected: choice.selected,
-                                inputs: choice.inputs.map((input) => ({
-                                    name: input.name,
-                                    offset: cells(input.offset),
-                                    scale: cells(input.scale),
-                                })),
-                            };
-                        }
+                        if (choice.kind === 'frame') return bindings.frame(item.plan, choice);
                         const providers = item.plan.provides.filter(
                             (claim) => claim.capability === choice.capability,
                         );
@@ -329,49 +287,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
 
             const valueOwner = globalThis[Symbol.for('entryroot.value-choices/1')];
             const valueSpecification = presentedPackages.flatMap((item) =>
-                (item.plan.valueChoices || []).flatMap((declaration) =>
-                    (declaration.options || []).map((option) => {
-                        const claim = (capability, binding) => {
-                            const providers = item.plan.provides.filter(
-                                (entry) => entry.capability === capability && entry.binding === binding,
-                            );
-                            return providers.length === 1 ? providers[0] : null;
-                        };
-                        const objectCell = (provider) =>
-                            provider &&
-                            Number.isInteger(provider.index) &&
-                            /^ers0r[0-9a-f]{24}[0-9a-z]{4}$/.test(String(provider.entryId))
-                                ? {
-                                      prefix: provider.entryId.slice(5, 29),
-                                      suffix: provider.entryId.slice(-4),
-                                      index: provider.index,
-                                  }
-                                : null;
-                        const sharedCell = (provider) =>
-                            !provider
-                                ? null
-                                : provider.index === undefined
-                                  ? { kind: 'variable', entryId: provider.entryId }
-                                  : { kind: 'list', entryId: provider.entryId, index: provider.index };
-
-                        const scaled = Object.hasOwn(option, 'selfScaleCapability');
-                        return {
-                            ownerKey: item.plan.package.admittedDigest,
-                            nativeBlock: declaration.nativeBlock,
-                            value: option.value,
-                            label: localizedServiceLabel(option.labels),
-                            base: option.base,
-                            self: objectCell(claim(option.selfCapability, 'object')),
-                            shared: sharedCell(claim(option.sharedCapability, 'package')),
-                            ...(scaled
-                                ? {
-                                      selfScale: objectCell(claim(option.selfScaleCapability, 'object')),
-                                      sharedScale: sharedCell(claim(option.sharedScaleCapability, 'package')),
-                                  }
-                                : {}),
-                        };
-                    }),
-                ),
+                item.plan.valueChoices?.length ? bindings.values(item.plan, localizedServiceLabel) : [],
             );
             if (
                 (valueSpecification.length || valueOwner) &&

@@ -87,7 +87,9 @@
     const emptyParams = (type) => new Array(paramCount(type)).fill(null);
 
     const resolveCell = (self, selfPattern, shared, objectId, targetId, lookup) => {
-        if (self && objectId && (targetId === 'self' || String(targetId) === objectId)) {
+        const own = objectId && (targetId === 'self' || String(targetId) === objectId);
+        if (lookup?.cell) return lookup.cell(self, selfPattern, shared, own ? objectId : null);
+        if (self && own) {
             const ids = lookup.ownLists(objectId, selfPattern);
             if (ids.length === 1) {
                 return { kind: 'list', id: ids[0], index: self.index };
@@ -126,6 +128,8 @@
               )
             : null;
     const artifactLookup = (artifact) => {
+        const lookup = globalThis[Symbol.for('entryroot.choice-bindings/1')]?.addresses(artifact);
+        if (lookup) return lookup;
         const variables = Array.isArray(artifact?.variables) ? artifact.variables : [];
         return {
             ownLists: (objectId, pattern) =>
@@ -328,17 +332,36 @@
         if (Array.isArray(value._backupParams)) visit(value._backupParams, rewrite);
         return rewrite(value);
     };
+    const bindValue = (item) => {
+        const configuration = clone(item);
+        const pattern = (cell) =>
+            cell ? new RegExp(`^ers0r${cell.prefix}[0-9a-f]{24}${cell.suffix}$`) : null;
+        return Object.freeze({
+            ...configuration,
+            selfPattern: pattern(configuration.self),
+            ...(Object.hasOwn(configuration, 'selfScale')
+                ? { selfScalePattern: pattern(configuration.selfScale) }
+                : {}),
+        });
+    };
+    const stored = new Map(
+        (globalThis[Symbol.for('entryroot.stored-choices/1')]?.values || []).map((item) => [
+            item.value,
+            bindValue(item),
+        ]),
+    );
     const compileRewrite = (objectId, lookup, stats) => (block) => {
         if (!Object.hasOwn(NATIVE, block.type) || !Array.isArray(block.params)) return block;
         const native = NATIVE[block.type];
         const keys = keysOf(block.type);
         const value = block.params[keys[native.param]];
-        const record = known.get(value);
+        const saved = stored.get(value);
+        const record = known.get(value) || saved;
         if (!record || record.nativeBlock !== block.type) return block;
         const id = String(block.id ?? `ervc${stats.compiled}`);
         const base = { ...block, id: `${id}${MARK.base}`, params: block.params.slice() };
         base.params[keys[native.param]] = record.base;
-        const configuration = choices.get(value);
+        const configuration = choices.get(value) || saved;
         const targetId = block.params[keys[native.target]];
         const source = resolveSource(configuration, objectId, targetId, lookup);
         const calcKeys = keysOf('calc_basic');
@@ -491,6 +514,10 @@
         }
     };
 
+    const compile = (source) =>
+        known.size || stored.size
+            ? rewriteArtifact(source, compileRewrite, '"entryroot_')
+            : { artifact: source, changed: false, stats: { compiled: 0 } };
     const ensureRegistered = () => {
         if (registered) return true;
         const artifactOwner = globalThis[Symbol.for('entryroot.artifact-compiler/1')];
@@ -499,13 +526,9 @@
             id: ARTIFACT_ID,
             immutable: true,
 
-            backup(source) {
-                if (!known.size) return source;
-                return rewriteArtifact(source, compileRewrite, '"entryroot_').artifact;
-            },
+            backup: (source) => compile(source).artifact,
             transform(source) {
-                if (!known.size) return { artifact: source };
-                const outcome = rewriteArtifact(source, compileRewrite, '"entryroot_');
+                const outcome = compile(source);
                 return {
                     artifact: outcome.artifact,
                     detail: { changed: outcome.changed, compiled: outcome.stats.compiled },
@@ -579,6 +602,7 @@
         );
     const owner = Object.freeze({
         contract: CONTRACT,
+        recoverUncompiled: (source) => compile(source).artifact,
         configure(specification) {
             if (!specification || !Array.isArray(specification.choices) || specification.choices.length > 32)
                 return null;
@@ -611,19 +635,7 @@
                     continue;
                 }
                 pairs.add(pair);
-                const configuration = clone(item);
-                const ownPattern = (cell) =>
-                    cell ? new RegExp(`^ers0r${cell.prefix}[0-9a-f]{24}${cell.suffix}$`) : null;
-                next.set(
-                    item.value,
-                    Object.freeze({
-                        ...configuration,
-                        selfPattern: ownPattern(configuration.self),
-                        ...(Object.hasOwn(configuration, 'selfScale')
-                            ? { selfScalePattern: ownPattern(configuration.selfScale) }
-                            : {}),
-                    }),
-                );
+                next.set(item.value, bindValue(item));
             }
             if ((next.size || known.size) && !ensureRegistered()) return null;
             const nativeBlocks = new Set([

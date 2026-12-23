@@ -24,6 +24,9 @@
         return result;
     };
     const choices = new Map();
+
+    const retained = new Map();
+    const addresses = (project) => globalThis[Symbol.for('entryroot.choice-bindings/1')]?.addresses(project);
     const installedTypes = new Set();
     const defaultOrigins = new Map();
     const EAGER_REPROJECT_LIMIT = 64;
@@ -445,6 +448,8 @@
     };
     const frameCell = (pair, objectId, lookup) => {
         if (!pair) return null;
+        if (lookup?.cell)
+            return lookup.cell(pair.self, pair.self && ownListPattern(pair.self), pair.shared, objectId);
         if (pair.self && objectId) {
             const ids = lookup.ownLists(objectId, ownListPattern(pair.self));
             if (ids.length === 1) return { kind: 'list', id: ids[0], index: pair.self.index };
@@ -457,6 +462,8 @@
         return null;
     };
     const frameArtifactLookup = (project) => {
+        const lookup = addresses(project);
+        if (lookup) return lookup;
         const variables = Array.isArray(project?.variables) ? project.variables : [];
         return {
             ownLists: (objectId, pattern) =>
@@ -1097,7 +1104,7 @@
                     return Reflect.apply(source.func, this, [sprite, script]);
                 }
                 if (['repeat_basic', 'repeat_inf', 'repeat_while_true'].includes(configuration.nativeBlock)) {
-                    if (repeatProvider?.handles(configuration)) {
+                    if (repeatProvider?.live && repeatProvider.handles(configuration)) {
                         liveRepeat ||= repeatProvider.live({
                             choices,
                             stateValue,
@@ -1268,6 +1275,11 @@
         let defaults = 0;
         const canonicalCache = new WeakMap();
         const frameLookup = frameArtifactLookup(project);
+
+        const scaleAddress = (configuration) =>
+            frameLookup.moved?.(configuration.scaleEntryId)
+                ? frameLookup.locate(configuration.scaleEntryId, configuration.scaleIndex)
+                : null;
         let frameObjectId = null;
 
         const contextFor = (configuration, role) => {
@@ -1327,15 +1339,16 @@
         };
         const num = (context, value) => raw(context, 'number', [String(value)]);
         const param = (context, id) => raw(context, `stringParam_${id}`);
-        const read = (context) =>
-            context.configuration.scaleKind === 'list'
+        const read = (context) => {
+            const config = context.configuration;
+            const addr = scaleAddress(config);
+            return (addr?.kind ?? config.scaleKind) === 'list'
                 ? emit(context, 'value_of_index_from_list', {
-                      LIST: context.configuration.scaleEntryId,
-                      INDEX: num(context, context.configuration.scaleIndex),
+                      LIST: addr?.id ?? config.scaleEntryId,
+                      INDEX: num(context, addr?.index ?? config.scaleIndex),
                   })
-                : emit(context, 'get_variable', {
-                      VARIABLE: context.configuration.scaleEntryId,
-                  });
+                : emit(context, 'get_variable', { VARIABLE: config.scaleEntryId });
+        };
         const change = (context, id, value) =>
             emit(context, 'change_variable', {
                 VARIABLE: id,
@@ -1540,6 +1553,7 @@
             project.functions.push(candidate);
         };
         const ensureScale = (configuration) => {
+            if (scaleAddress(configuration)) return;
             const current = project.variables.find((item) => String(item?.id) === configuration.scaleEntryId);
             if (current) return;
             const candidate = clone(configuration.scaleModel);
@@ -1583,8 +1597,11 @@
                 : null;
         const rewriteNode = (node) => {
             if (!node || typeof node !== 'object') return node;
-            const configuration =
+            let configuration =
                 choices.get(String(node.type || '')) || (!group.recovering && legacyChoiceFor(node));
+            if (group.recovering && configuration && !acceptsStored(node, configuration))
+                configuration = null;
+            if (Array.isArray(node._backupParams)) node._backupParams = node._backupParams.map(rewriteNode);
             const origin = !group.recovering && defaultOrigins.get(String(node.id || ''));
             const selected = !configuration
                 ? null
@@ -3049,40 +3066,70 @@
             : item?.kind === 'adapter'
               ? validAdapterConfiguration(item)
               : validConfiguration(item);
+
+    const acceptsStored = (node, choice) => {
+        const schema = globalThis.Entry?.block?.[choice.nativeBlock];
+        const index = schema?.params?.length;
+        if (
+            !Number.isInteger(index) ||
+            choice.modeIndex !== index ||
+            !Array.isArray(node.params) ||
+            node.params.length !== index + 1 ||
+            (node.statements?.length || 0) !== (schema.statements?.length || 0) ||
+            (node.statements != null &&
+                (!Array.isArray(node.statements) || node.statements.some((body) => !Array.isArray(body))))
+        )
+            return false;
+        const mode = node.params[index];
+        return (
+            mode === 'default' ||
+            (mode === (choice.kind === 'frame' ? choice.selected : 'scaled') &&
+                choice.kind !== 'adapter' &&
+                (choice.nativeBlock !== 'repeat_while_true' || ['until', 'while'].includes(node.params[1])))
+        );
+    };
+    const savedChoice = (type) => {
+        if (retained.has(type)) return retained.get(type);
+        const native = LEGACY_FLOW_TYPE.exec(type)?.[1];
+        if (!native) return null;
+        const frame = globalThis[Symbol.for('entryroot.stored-choices/1')]?.frames?.find(
+            (c) => c.nativeBlock === native,
+        );
+        if (frame && validFrameConfiguration(frame)) {
+            const configuration = frameConfigurationFor(frame);
+            return configuration?.customType === type ? configuration : null;
+        }
+        const choice = repeatProvider?.storedChoice?.(native);
+        if (!choice || scaleType(choice) !== type) return null;
+        return { ...choice, customType: type, modeIndex: globalThis.Entry?.block?.[native]?.params?.length };
+    };
+    const usable = (project, choice) => {
+        if (choice.kind) return true;
+        const existing = project.variables?.find((v) => v?.id === choice.scaleEntryId);
+        return (
+            !existing ||
+            (existing.object == null &&
+                existing.variableType === choice.scaleKind &&
+                (choice.scaleKind !== 'list' ||
+                    (Array.isArray(existing.array) && existing.array.length >= choice.scaleIndex)))
+        );
+    };
+    const recoverUncompiled = (project, pending) => {
+        const table = new Map();
+        for (const node of pending) {
+            if (table.has(node.type)) continue;
+            const choice = savedChoice(node.type);
+            if (choice && acceptsStored(node, choice) && usable(project, choice))
+                table.set(node.type, choice);
+        }
+        if (!table.size) return project;
+        const source = { functions: [], variables: [], ...project };
+        const scope = { ...helperScope(source, true), recovering: true };
+        return compiler(source, false, null, true, null, table, scope).artifact;
+    };
     const owner = Object.freeze({
         contract: CONTRACT,
-        recoverUncompiled(project, pending, backup = false) {
-            if (!repeatProvider?.storedChoice || !pending.length) return project;
-
-            if (backup && pending.every((node) => choices.has(node.type))) return project;
-            const table = new Map();
-            let accepted = 0;
-            for (const node of pending) {
-                const type = node.type;
-                const nativeBlock = LEGACY_FLOW_TYPE.exec(type)?.[1];
-                const choice = table.get(type) || repeatProvider.storedChoice(nativeBlock, project);
-                if (!choice || (!table.has(type) && scaleType(choice) !== type)) continue;
-                const schema = globalThis.Entry?.block?.[nativeBlock];
-                const modeIndex = schema?.params?.length;
-                if (
-                    !Number.isInteger(modeIndex) ||
-                    !Array.isArray(node.params) ||
-                    node.params.length !== modeIndex + 1 ||
-                    node.params[modeIndex] !== 'scaled' ||
-                    (node.statements?.length || 0) !== (schema.statements?.length || 0) ||
-                    (node.statements || []).some((body) => !Array.isArray(body))
-                )
-                    return project;
-                accepted += 1;
-                if (!table.has(type)) table.set(type, { ...choice, customType: type, modeIndex });
-            }
-            if (!accepted) return project;
-
-            const source = { functions: [], variables: [], ...project };
-            const scope = { ...helperScope(source, true), recovering: true };
-            const result = compiler(source, false, null, true, null, table, scope);
-            return result.detail.repeats + result.detail.waits === accepted ? result.artifact : project;
-        },
+        recoverUncompiled,
         configure(specification) {
             if (
                 !specification ||
@@ -3144,7 +3191,10 @@
                 );
             if (changed) {
                 choices.clear();
-                for (const [type, configuration] of next) choices.set(type, configuration);
+                for (const [type, configuration] of next) {
+                    choices.set(type, configuration);
+                    retained.set(type, configuration);
+                }
                 repeatProvider?.connectSignals?.(choices, stateValue);
                 clearCompilerCache('configuration');
             }
