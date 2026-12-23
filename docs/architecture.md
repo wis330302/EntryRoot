@@ -30,7 +30,9 @@ flowchart TD
 | 확장 문서 | 파일 선택, 설치 전 검토, 켜기·끄기와 제거 | [목록](../src/entry/index.js), [검토](../src/entry/review.js) |
 | 서비스 워커 | 발신 문서 확인, 파일 검증, 설치 상태, 페이지 호출 | [bootstrap.js](../src/foundation/bootstrap.js) |
 
-[스크립트 목록](../src/official/page-scripts.mjs)의 `MAIN_WORLD_SCRIPTS`는 `document_start`에 순서대로 들어갑니다. `ISOLATED_WORLD_SCRIPTS`는 `document_idle`에 연결됩니다. 공식 기능 중 일부는 먼저 등록된 변환기를 사용합니다. 예를 들어 [시간과 이동 연동](../src/official/time/physics-clock.js)은 `entryroot.artifact-compiler/1`에 처리 단계를 등록합니다. 따라서 ERP 제공자 등록 순서를 바꿀 수 있어도 페이지 스크립트 순서를 자유롭게 바꿀 수 있는 것은 아닙니다.
+편집기를 열면 `document_start`에서 공통 변환기와 [시작 스크립트](../src/entry/start.js)가 먼저 실행됩니다. 워커는 [모드 설정](../src/foundation/editor-mode.mjs)을 읽고 [스크립트 목록](../src/official/page-scripts.mjs)의 순서대로 해당 문서에 필요한 파일을 연결합니다. 예를 들어 일반 모드의 [시간과 이동 연동](../src/official/time/physics-clock.js)은 공통 변환기에 처리 단계를 등록합니다. `document_idle`에 연결되는 호스트는 워커에 다시 연결할 때도 처음 선택한 모드를 유지합니다.
+
+기본값은 일반 모드입니다. 라이트 모드는 블록 데이터와 블록 데이터로만 구성된 묶음을 사용합니다. 동봉 ERP와 이전 버전의 표시 자료를 읽거나 코드 플러그인을 실행하지 않습니다. 두 모드는 같은 설치 목록을 사용하며 모드를 바꿔도 이미 열린 문서와 설치 정보는 유지됩니다.
 
 ## ERP의 세 가지 경로
 

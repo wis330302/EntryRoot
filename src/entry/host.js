@@ -177,7 +177,9 @@ function connect() {
     if (port) return port;
     let connection;
     try {
-        connection = chrome.runtime.connect({ name: 'entryroot.host' });
+        connection = chrome.runtime.connect({
+            name: activeMode === 'lite' ? 'entryroot.lite-host' : 'entryroot.host',
+        });
     } catch (error) {
         if (isContextInvalidError(error)) stopInvalidContext(error);
         throw error;
@@ -243,7 +245,28 @@ function connect() {
     return connection;
 }
 
+let activeMode;
 function request(type, payload = {}) {
+    if (!activeMode && typeof entryRootEditorStart !== 'undefined') {
+        let timer;
+        const startup = entryRootEditorStart;
+        const ready =
+            type === 'HOST_OPEN'
+                ? Promise.race([
+                      startup,
+                      new Promise((resolve) => {
+                          timer = setTimeout(resolve, MANAGER_TIMEOUT_MS);
+                      }),
+                  ])
+                : startup;
+        return ready
+            .then((mode) => {
+                if (mode !== 'lite' && mode !== 'normal') throw new Error('FOUNDATION_START_FAILED');
+                activeMode = mode;
+                return request(type, payload);
+            })
+            .finally(() => clearTimeout(timer));
+    }
     let timer;
     const response = new Promise((resolve, reject) => {
         let connection;

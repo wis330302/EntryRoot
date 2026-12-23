@@ -37,6 +37,8 @@ import { createProviderRegistry } from './provider-registry.mjs';
 import { BLOCK_PACKAGE_PROVIDER_ID, createBlockPackageProvider } from './block-provider.mjs';
 import { BUNDLE_PACKAGE_PROVIDER_ID, createBundlePackageProvider } from './bundle-provider.mjs';
 import * as officialPackageCatalog from '../official/packages.mjs';
+import { modeScripts } from '../official/page-scripts.mjs';
+import { readEditorMode } from './editor-mode.mjs';
 import { createArchiveReader } from './archive-reader.mjs';
 import { OFFICIAL_FOUNDATIONS } from '../official/foundations.mjs';
 import {
@@ -174,6 +176,7 @@ async function readyProviderRegistry() {
 // 목록에는 상태와 식별 정보만 보낸다. 설치할 코드 원문은 검토 화면에서 요청한다.
 function publicInventory(snapshot) {
     return {
+        editorMode: snapshot.editorMode,
         viewState: snapshot.viewState,
         message: snapshot.message || '',
         surfaceSlots: snapshot.surfaceSlots || [],
@@ -278,7 +281,10 @@ async function loadOfficialPackageRecords(descriptors = officialPackageCatalog.O
     return records;
 }
 
-const officialPackageRecordsPromise = loadOfficialPackageRecords();
+let officialPackageRecordsPromise;
+function officialRecords() {
+    return (officialPackageRecordsPromise ??= loadOfficialPackageRecords());
+}
 const readOfficialArchives = createArchiveReader(
     officialPackageCatalog,
     loadOfficialPackageRecords,
@@ -328,7 +334,7 @@ function blockAdmissionForPresentation(source, admitted, block) {
 
 let presentationWarmup;
 async function warmPresentation() {
-    const records = await officialPackageRecordsPromise;
+    const records = await officialRecords();
     for (const record of records) {
         try {
             const admitted = await admitApprovedRecord(record);
@@ -343,9 +349,33 @@ async function warmPresentation() {
     }
 }
 
+function isBlockCollection(document) {
+    if (
+        typeof document?.package?.id !== 'string' ||
+        document.package.id.startsWith('org.entryroot.official-')
+    )
+        return false;
+    if (document?.format === 'entryroot.erp-data') return true;
+    return (
+        document?.format === 'entryroot.plugin-bundle' &&
+        Array.isArray(document.resources) &&
+        document.resources.length > 0 &&
+        document.resources.every((r) => r?.foundation === BLOCK_DATA_FOUNDATION_ID)
+    );
+}
+
+function visibleInLite(record) {
+    if (!record || typeof record.codeEnabled === 'boolean') return false;
+    try {
+        return isBlockCollection(JSON.parse(new TextDecoder().decode(record.bytes)));
+    } catch {
+        return false;
+    }
+}
+
 // 같은 ID의 동봉 패키지와 설치본이 동시에 팔레트에 나타나지 않도록 한다.
-async function listApprovedPackageRecords() {
-    const [official, installed] = await Promise.all([officialPackageRecordsPromise, listPackageRecords()]);
+async function listApprovedPackageRecords(lite = false) {
+    const [official, installed] = await Promise.all([lite ? [] : officialRecords(), listPackageRecords()]);
 
     const officialIds = new Set();
     for (const record of official) {
@@ -360,6 +390,7 @@ async function listApprovedPackageRecords() {
         ...official,
         ...installed
             .filter((record) => {
+                if (lite) return visibleInLite(record);
                 if (typeof record.codeEnabled === 'boolean') return false;
                 try {
                     const document = JSON.parse(new TextDecoder().decode(record.bytes));
@@ -407,15 +438,15 @@ async function surfaceStateFromRecords() {
 
 async function refreshSurfaceTarget(target, exactDocumentId) {
     try {
-        await surfaceStateFromRecords();
+        if (!target.lite) await surfaceStateFromRecords();
     } finally {
         const documentId = exactDocumentId || target.documentId;
-        const updates = [
-            chrome.tabs.sendMessage(target.tabId, { kind: 'entryroot/surface-refresh' }, { documentId }),
-        ];
+        const updates = target.lite
+            ? []
+            : [chrome.tabs.sendMessage(target.tabId, { kind: 'entryroot/surface-refresh' }, { documentId })];
 
         for (const peer of panelTargets.values()) {
-            if (peer.tabId === target.tabId || !peer.documentId) continue;
+            if (peer.lite || peer.tabId === target.tabId || !peer.documentId) continue;
             updates.push(
                 chrome.tabs.sendMessage(
                     peer.tabId,
@@ -509,6 +540,7 @@ async function scanLibrary(panelToken) {
     for (const [coordinate, source] of [...sources].sort((left, right) =>
         left[0].localeCompare(right[0], 'en'),
     )) {
+        if (target.lite && !visibleInLite(source)) continue;
         const candidateId = crypto.randomUUID();
         try {
             const admitted = await admitBytes(source.bytes);
@@ -569,9 +601,10 @@ async function scanLibrary(panelToken) {
 
     let surfaceSlots = [];
     try {
-        surfaceSlots = (await surfaceStateFromRecords()).slots;
+        if (!target.lite) surfaceSlots = (await surfaceStateFromRecords()).slots;
     } catch {}
     const snapshot = {
+        editorMode: target.lite ? 'lite' : 'normal',
         viewState: 'INVENTORY_READY',
         bindingRevision: target.bindingRevision,
         surfaceSlots,
@@ -594,6 +627,7 @@ async function importPackage(panelToken, payload) {
         if (typeof error?.code === 'string') fail(error.code);
         throw error;
     }
+    if (target.lite && !isBlockCollection(admitted.document)) fail('LITE_BLOCKS_ONLY');
     const coordinate = coordinateOf(admitted);
 
     const installed = await readPackageRecord(coordinate);
@@ -711,29 +745,31 @@ async function entryRootMainBridge(request) {
     return editor.receive(request);
 }
 
-// 문서 ID를 지정하면 탭을 이동한 뒤 이전 요청이 새 작품에 적용되지 않는다.
-async function invokeMain(target, request, exactDocumentId) {
-    const injectionTarget = { tabId: target.tabId };
-    if (exactDocumentId) injectionTarget.documentIds = [exactDocumentId];
-    const results = await chrome.scripting.executeScript({
-        target: injectionTarget,
-        world: 'MAIN',
-        func: entryRootMainBridge,
-        args: [request],
-    });
+async function executeInEditor(tabId, documentId, script) {
+    const target = { tabId };
+    if (documentId) target.documentIds = [documentId];
+    const results = await chrome.scripting.executeScript({ ...script, target });
     if (
         !Array.isArray(results) ||
         results.length !== 1 ||
         results[0].frameId !== 0 ||
         !results[0].documentId ||
-        !results[0].result
+        (documentId && results[0].documentId !== documentId)
     ) {
         fail('AUTH_ENTRY_DOCUMENT_CHANGED');
     }
-    return {
-        documentId: results[0].documentId,
-        value: results[0].result,
-    };
+    return results[0];
+}
+
+// 문서 ID를 지정하면 탭을 이동한 뒤 이전 요청이 새 작품에 적용되지 않는다.
+async function invokeMain(target, request, exactDocumentId) {
+    const response = await executeInEditor(target.tabId, exactDocumentId, {
+        world: 'MAIN',
+        func: entryRootMainBridge,
+        args: [request],
+    });
+    if (!response.result) fail('AUTH_ENTRY_DOCUMENT_CHANGED');
+    return { documentId: response.documentId, value: response.result };
 }
 
 async function captureProject(target, exactDocumentId) {
@@ -765,18 +801,25 @@ async function presentCurrentLibrary(target, exactDocumentId, onStarted) {
     let cloneBoundaryRequested = false;
     const byCoordinate = new Map();
     target.codeSession?.observe(null);
-    const activeSources = await listApprovedPackageRecords();
-    const saved = await invokeMain(target, { kind: 'PRESENTATION_FUNCTION_IDS' }, exactDocumentId);
-    if (saved.value.status !== 'READY' || !Array.isArray(saved.value.functionIds)) {
-        fail(`AUTH_ENTRY_PRESENTATION_FUNCTION_IDS_${saved.value.code || 'FAILED'}`);
+    const activeSources = await listApprovedPackageRecords(target.lite);
+    let archives = [];
+    if (!target.lite) {
+        const saved = await invokeMain(target, { kind: 'PRESENTATION_FUNCTION_IDS' }, exactDocumentId);
+        if (saved.value.status !== 'READY' || !Array.isArray(saved.value.functionIds)) {
+            fail(`AUTH_ENTRY_PRESENTATION_FUNCTION_IDS_${saved.value.code || 'FAILED'}`);
+        }
+        target.codeSession?.observe(saved.value.summary);
+        const savedPrefixes = new Set(
+            saved.value.functionIds
+                .map((id) => /^ers0g?([0-9a-f]{24})(?:[0-9a-f]{24})?[0-9a-z]{4}$/.exec(id)?.[1])
+                .filter(Boolean),
+        );
+        archives = await readOfficialArchives(savedPrefixes, activeSources);
+    } else if (!activeSources.length) {
+        const { value } = await invokeMain(target, { kind: 'PREPARE_EMPTY_PRESENTATION' }, exactDocumentId);
+        if (value.status !== 'READY') fail('AUTH_ENTRY_PRESENTATION_NOT_READY');
+        if (value.active === false) return { status: 'PRESENTED', count: 0 };
     }
-    target.codeSession?.observe(saved.value.summary);
-    const savedPrefixes = new Set(
-        saved.value.functionIds
-            .map((id) => /^ers0g?([0-9a-f]{24})(?:[0-9a-f]{24})?[0-9a-z]{4}$/.exec(id)?.[1])
-            .filter(Boolean),
-    );
-    const archives = await readOfficialArchives(savedPrefixes, activeSources);
     const sources = [...activeSources, ...archives];
     const archiveSources = new Set(archives);
     if (sources.length) onStarted?.();
@@ -1166,6 +1209,9 @@ async function removeInstalledPackage(state, payload) {
     ) {
         fail('AUTH_UNTRUSTED_SOURCE');
     }
+    if (state.target.lite && !visibleInLite(await readPackageRecord(payload.coordinate))) {
+        fail('ERP_PACKAGE_NOT_INSTALLED');
+    }
     for (const session of [...reviews.values()]) {
         if (session.coordinate === payload.coordinate) invalidateReview(session);
     }
@@ -1247,6 +1293,7 @@ async function handleIndexRequest(state, type, payload) {
     if (type === 'INDEX_HELLO') return publicInventory(await scanLibrary(state.panelToken));
     if (type === 'IMPORT_FILE') return importPackage(state.panelToken, payload);
     if (type === 'REMOVE_PACKAGE') return removeInstalledPackage(state, payload);
+    if (state.target.lite && (type === 'SELECT_SURFACE' || type === 'TOGGLE_CODE')) fail('LITE_BLOCKS_ONLY');
     if (type === 'TOGGLE_CODE') return toggleInstalledCode(state, payload);
     if (type === 'SELECT_SURFACE') return selectInstalledSurface(state, payload);
     if (type === 'OPEN_REVIEW') {
@@ -1445,6 +1492,24 @@ async function handleSurfaceHostRequest(type, payload) {
     return result;
 }
 
+async function startEditor(sender) {
+    const mode = await readEditorMode();
+    const { main, isolated } = modeScripts(mode);
+    if (mode === 'normal') void officialRecords().catch(() => {});
+    if (main.length)
+        await executeInEditor(sender.tab.id, sender.documentId, {
+            world: 'MAIN',
+            files: main,
+            injectImmediately: true,
+        });
+    if (isolated.length)
+        await executeInEditor(sender.tab.id, sender.documentId, {
+            world: 'ISOLATED',
+            files: isolated,
+        });
+    return mode;
+}
+
 chrome.runtime.onConnect.addListener((port) => {
     if (port.name === 'entryroot.block-authoring') {
         const sender = port.sender || {};
@@ -1552,7 +1617,7 @@ chrome.runtime.onConnect.addListener((port) => {
         });
         return;
     }
-    if (port.name === 'entryroot.host') {
+    if (['entryroot.start', 'entryroot.host', 'entryroot.lite-host'].includes(port.name)) {
         const sender = port.sender || {};
         if (
             sender.id !== chrome.runtime.id ||
@@ -1564,6 +1629,15 @@ chrome.runtime.onConnect.addListener((port) => {
             typeof sender.documentId !== 'string'
         ) {
             port.disconnect();
+            return;
+        }
+        if (port.name === 'entryroot.start') {
+            void startEditor(sender)
+                .then(
+                    (mode) => port.postMessage({ mode }),
+                    () => port.postMessage({ error: 'START_FAILED' }),
+                )
+                .catch(() => {});
             return;
         }
         let state;
@@ -1603,6 +1677,7 @@ chrome.runtime.onConnect.addListener((port) => {
                         }
                         const panelToken = crypto.randomUUID();
                         state = {
+                            lite: port.name === 'entryroot.lite-host',
                             tabId: sender.tab.id,
                             windowId: sender.tab.windowId,
                             documentId: sender.documentId,
@@ -1614,22 +1689,24 @@ chrome.runtime.onConnect.addListener((port) => {
                             returnIndexFrameId: null,
                             presentation: { status: 'NOT_READY', count: 0, code: '' },
                         };
-                        state.codeSession = createCodeSession(
-                            state,
-                            (job) => port.postMessage({ kind: 'entryroot/code-task', job }),
-                            async () => {
-                                const response = await invokeMain(
-                                    state,
-                                    { kind: 'PRESENTATION_FUNCTION_IDS' },
-                                    state.documentId,
-                                );
-                                return response.value.status === 'READY' ? response.value.summary : null;
-                            },
-                        );
+                        if (!state.lite) {
+                            state.codeSession = createCodeSession(
+                                state,
+                                (job) => port.postMessage({ kind: 'entryroot/code-task', job }),
+                                async () => {
+                                    const response = await invokeMain(
+                                        state,
+                                        { kind: 'PRESENTATION_FUNCTION_IDS' },
+                                        state.documentId,
+                                    );
+                                    return response.value.status === 'READY' ? response.value.summary : null;
+                                },
+                            );
+                        }
                         panelTargets.set(panelToken, state);
                     }
                     if (message.type === 'HOST_CODE_READY') {
-                        state.codeReady ??= state.codeSession.start();
+                        state.codeReady ??= state.codeSession?.start() ?? Promise.resolve();
                         const { requestId } = message;
                         void state.codeReady
                             .then(
@@ -1642,9 +1719,11 @@ chrome.runtime.onConnect.addListener((port) => {
                                     }),
                             )
                             .catch(() => {});
-                        presentationWarmup ??= state.codeReady
-                            .then(warmPresentation, warmPresentation)
-                            .catch(() => {});
+                        if (!state.lite) {
+                            presentationWarmup ??= state.codeReady
+                                .then(warmPresentation, warmPresentation)
+                                .catch(() => {});
+                        }
                         return;
                     }
                     if (message.type === 'HOST_HELLO') {

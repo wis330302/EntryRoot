@@ -1,5 +1,7 @@
 'use strict';
 
+import { showModePicker } from './mode.mjs';
+
 const elements = {
     close: document.getElementById('close'),
     choose: document.getElementById('choose-files'),
@@ -339,8 +341,8 @@ function render(result) {
 function trapTab(event) {
     if (event.key !== 'Tab') return;
     const scope = elements.removeDialog.open ? elements.removeDialog : document;
-    const buttons = [...scope.querySelectorAll('button:not([disabled]):not([hidden])')].filter(
-        (button) => button.offsetParent !== null,
+    const buttons = [...scope.querySelectorAll('button, input, select, summary, a[href]')].filter(
+        (button) => !button.matches(':disabled, [hidden]') && button.getClientRects().length,
     );
     if (!buttons.length) return;
     const first = buttons[0];
@@ -372,13 +374,13 @@ async function chooseFiles(event) {
     elements.files.click();
 }
 
-async function importFiles() {
-    if (busy || !elements.files.files?.length) return;
+export async function stageFiles(files) {
+    if (busy || !files?.length || !port) return false;
     busy = true;
     elements.choose.disabled = true;
     const failures = [];
     try {
-        for (const file of elements.files.files) {
+        for (const file of files) {
             elements.status.textContent = `${file.name}을 확인하고 있습니다.`;
             try {
                 const buffer = await file.arrayBuffer();
@@ -390,13 +392,18 @@ async function importFiles() {
                     }),
                 );
             } catch (error) {
-                failures.push(`${file.name}: ${error.code || '불러올 수 없음'}`);
+                const reason =
+                    error.code === 'LITE_BLOCKS_ONLY'
+                        ? '라이트 모드에서는 데이터형 블록 모음만 불러올 수 있습니다. 다른 플러그인은 일반 모드에서 설치하세요.'
+                        : error.code || '불러올 수 없음';
+                failures.push(`${file.name}: ${reason}`);
             }
         }
         if (failures.length) elements.status.textContent = failures.join(' · ');
+        return !failures.length;
     } finally {
         elements.files.value = '';
-        elements.choose.disabled = false;
+        elements.choose.disabled = !port;
         busy = false;
     }
 }
@@ -475,7 +482,7 @@ document.addEventListener('keydown', (event) => {
 });
 elements.close.addEventListener('click', close);
 elements.choose.addEventListener('click', chooseFiles);
-elements.files.addEventListener('change', importFiles);
+elements.files.addEventListener('change', () => stageFiles([...elements.files.files]));
 elements.removeCancel.addEventListener('click', cancelRemoval);
 elements.removeConfirm.addEventListener('click', confirmRemoval);
 elements.removeDialog.addEventListener('cancel', (event) => {
@@ -486,6 +493,12 @@ elements.removeDialog.addEventListener('cancel', (event) => {
 try {
     connect();
     const initial = await initialInventory();
+    showModePicker(document.getElementById('editor-mode'), initial.inventory.editorMode);
+    document.getElementById('creator').hidden = false;
+    if (initial.inventory.editorMode === 'lite') {
+        document.getElementById('file-help').textContent =
+            '내 블록을 만들거나 .erp 블록 모음을 불러온 뒤 검토하고 설치하세요.';
+    }
     const restoredFocus = render(initial.inventory);
     elements.close.disabled = false;
     elements.choose.disabled = false;

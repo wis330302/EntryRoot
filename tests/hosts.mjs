@@ -4,7 +4,7 @@ import { createContext, runInContext } from 'node:vm';
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
-export async function verifyManagerLauncher(read) {
+export async function verifyManagerLauncher(read, mode = 'normal') {
     const source = await read('entry/host.js');
     const nodes = new Map(), ports = [], timers = new Map(), progress = [];
     const id = 'entryroot-plugin-manager-button';
@@ -49,7 +49,14 @@ export async function verifyManagerLauncher(read) {
     const runtime = {
         id: 'local', getURL: name => 'https://extension.test/' + name,
         onMessage: { addListener() {} },
-        connect() {
+        connect({ name }) {
+            if (name === 'entryroot.start') {
+                return {
+                    onMessage: { addListener(fn) { queueMicrotask(() => fn({ mode })); } },
+                    onDisconnect: { addListener() {} }, disconnect() {},
+                };
+            }
+            assert.equal(name, mode === 'lite' ? 'entryroot.lite-host' : 'entryroot.host');
             const port = {
                 sent: [], postMessage: data => port.sent.push(data),
                 onMessage: { addListener(fn) { port.receive = fn; } },
@@ -84,7 +91,9 @@ export async function verifyManagerLauncher(read) {
         clearTimeout(fn) { timers.delete(fn); },
         MutationObserver: class { constructor(fn) { redraw = () => fn([{ target: input }]); } observe() {} },
     });
+    runInContext((await read('entry/start.js')).toString(), context);
     runInContext(source.toString(), context);
+    await settle();
     const click = (trusted = true, target = nodes.get(id)) =>
         documentListeners.get('click')({ isTrusted: trusted, currentTarget: document, target });
     const actions = () => ports.flatMap(p => p.sent.map(m => m.type));
@@ -158,7 +167,7 @@ export async function verifyManagerLauncher(read) {
     assert.equal(nodes.get(id).disabled, false);
     assert.equal(timers.size, 0);
     assert.equal(progress.length, 2);
-    return { name: 'manager-launcher', cases: 12 };
+    return { name: 'manager-launcher', mode, cases: 12 };
 }
 
 export async function verifyHost(read, name) {

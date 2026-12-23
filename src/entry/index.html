@@ -15,7 +15,37 @@
   </header>
 
   <main class="surface-content">
-    <p class="notice">.erp 파일을 불러온 뒤 내용을 검토하고 설치하세요. 코드가 포함된 플러그인은 따로 표시됩니다.</p>
+    <section id="editor-mode" class="surface-selections" hidden>
+      <h2>모드 선택</h2>
+    </section>
+    <details id="creator" class="surface-selections" hidden>
+      <summary style="cursor:pointer;font-weight:700">내 블록 만들기</summary>
+      <form id="collection" style="display:grid;gap:16px;margin-top:16px">
+        <label>모음 이름
+          <input id="collection-name" type="text" required value="내블록" placeholder="공백 없이 1~5자">
+        </label>
+        <div>
+          <p class="notice" style="margin-bottom:4px">계산식의 x와 y는 블록에 숫자를 넣는 칸이 됩니다. 숫자만 적으면 입력 칸 없이 동작합니다.</p>
+          <p class="notice" style="margin-bottom:0">예를 들어 평균을 구하려면 값 돌려주기를 고르고 (x + y) / 2를 입력하세요.</p>
+        </div>
+        <div id="block-rows" style="display:grid;gap:16px"></div>
+        <template id="block-row">
+          <div style="display:flex;flex-wrap:wrap;align-items:end;gap:4px">
+            <label style="flex:1">블록 이름<input required name="name" type="text" maxlength="256" placeholder="블록 이름"></label>
+            <label>동작<select name="action"></select></label>
+            <label style="flex:1">계산식<input required name="formula" type="text" placeholder="x * 2" spellcheck="false"></label>
+            <button type="button" class="secondary-button" name="remove">삭제</button>
+          </div>
+        </template>
+        <div style="display:flex;flex-wrap:wrap;gap:4px">
+          <button type="button" id="add-block" class="secondary-button" style="margin-right:auto">블록 추가</button>
+          <button type="submit" id="export-blocks" class="secondary-button">.erp로 저장</button>
+          <button type="submit" id="stage-blocks" class="primary-button" style="position:static">검토 목록에 추가</button>
+        </div>
+        <div id="creator-status" role="status" aria-live="polite" class="notice" hidden></div>
+      </form>
+    </details>
+    <p id="file-help" class="notice">.erp 파일을 불러온 뒤 내용을 검토하고 설치하세요. 코드가 포함된 플러그인은 따로 표시됩니다.</p>
     <p id="code-permission" class="notice" hidden>페이지 직접 접근 방식만 크롬의 확장 프로그램 관리에서 EntryRoot → 세부정보 → 사용자 스크립트 허용을 켜세요. 작업을 저장한 뒤 편집기를 새로 고쳐 주세요.</p>
     <p id="status" class="status" role="status" aria-live="polite">플러그인을 확인하고 있습니다.</p>
     <section id="surface-selections" class="surface-selections" hidden>
@@ -37,5 +67,6 @@
   </dialog>
   <script type="module" src="popup-icons.mjs"></script>
   <script type="module" src="index.js"></script>
+  <script type="module" src="creator.mjs"></script>
 </body>
 </html>

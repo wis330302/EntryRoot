@@ -1,8 +1,12 @@
 {
   "manifest_version": 3,
   "name": "EntryRoot",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "minimum_chrome_version": "142",
+  "action": {
+    "default_title": "EntryRoot 모드 선택",
+    "default_popup": "entry/mode.html"
+  },
   "permissions": [
     "scripting",
     "userScripts"
@@ -64,5 +68,20 @@
         "https://playentry.org/*"
       ]
     }
-  ]
+  ],
+  "homepage_url": "https://github.com/wis330302/EntryRoot",
+  "short_name": "EntryRoot",
+  "icons": {
+    "16": "icons/entryroot-16.png",
+    "20": "icons/entryroot-20.png",
+    "24": "icons/entryroot-24.png",
+    "32": "icons/entryroot-32.png",
+    "40": "icons/entryroot-40.png",
+    "48": "icons/entryroot-48.png",
+    "64": "icons/entryroot-64.png",
+    "96": "icons/entryroot-96.png",
+    "128": "icons/entryroot-128.png",
+    "256": "icons/entryroot-256.png"
+  },
+  "description": "엔트리에서 나만의 블록을 만들고 .erp 블록 모음을 추가하세요. 일반 모드는 카메라·물리·시간을 함께 쓰고, 라이트 모드는 사용자 블록만 불러옵니다. 비공식 확장 프로그램입니다."
 }

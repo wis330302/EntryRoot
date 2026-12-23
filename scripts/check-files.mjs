@@ -3,13 +3,14 @@ import path from 'node:path';
 
 const js = (name) => /\.(?:js|mjs)$/.test(name);
 
-export function checkFiles(files, manifest, development = []) {
+export function checkFiles(files, manifest, standard, development = []) {
     const worker = manifest.background.service_worker;
     const modules = new Set([worker]);
-    const content = manifest.content_scripts.flatMap((group) => group.js);
+    const content = [...manifest.content_scripts.flatMap(group => group.js), ...standard.main, ...standard.isolated];
     if (new Set(content).size !== content.length) throw Error('DUPLICATE_PAGE_SCRIPT');
     const pending = new Set([
         worker,
+        manifest.action.default_popup,
         'official/page-scripts.mjs',
         ...content,
         ...manifest.content_scripts.flatMap((group) => group.css || []),

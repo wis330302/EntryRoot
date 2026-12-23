@@ -239,6 +239,7 @@
         );
     };
 
+    const identityKey = Symbol.for('entryroot.block-data.saved-identity/1');
     const SERVICE = /^ers0o[0-9a-f]{24}[0-9a-z]{4}$/;
     const GENERATED_FUNCTION =
         /^ers0(?:g[0-9a-f]{48}(?:[0-9a-z]{4}|access[0-9]+)|d?[0-9a-f]{48}[0-9a-z]{4}|[0-9a-f]{24}[0-9a-z]{4})$/;
@@ -289,8 +290,7 @@
             needed.add(item.scene);
         }
         if (needed.size === all.size || !functions.length) return needed;
-        const compact =
-            globalThis[Symbol.for('entryroot.block-data.saved-identity/1')]?.isSavedForm?.(project);
+        const compact = globalThis[identityKey]?.isSavedForm?.(project);
         const generated = new Set();
         for (const fn of functions) {
             if (GENERATED_FUNCTION.test(fn?.id) || (compact && /^er[ie][nv][0-9a-z]{3,}$/.test(fn?.id))) {
@@ -345,7 +345,14 @@
         return needed;
     };
 
+    const keepSaved = (project) =>
+        !globalThis[identityKey] &&
+        Array.isArray(project?.variables) &&
+        project.variables.some(
+            (v) => v?.id === 'erinfo' && v.variableType === 'list' && typeof v.array?.[0]?.data === 'string',
+        );
     const strip = (project, mine = null) => {
+        if (keepSaved(project)) return project;
         const { objects, functions } = project || {};
         const fn = Array.isArray(functions) && functions.find((item) => item?.id === FUNCTION_ID);
         if (fn && !isFrameFunction(fn)) return project;
@@ -434,6 +441,11 @@
         )
             return false;
         if (!entry?.variableContainer?.functions_?.[FUNCTION_ID]) return false;
+        if (
+            !globalThis[identityKey] &&
+            typeof entry.variableContainer.getList?.('erinfo')?.array_?.[0]?.data === 'string'
+        )
+            return false;
         return (
             entry.container
                 ?.getAllObjects?.()
@@ -447,6 +459,10 @@
     };
     const remember = (project) => {
         owned.drawers.clear();
+        if (keepSaved(project)) {
+            owned.fn = false;
+            return;
+        }
         const fn = project?.functions?.find?.((item) => item?.id === FUNCTION_ID);
         owned.fn = isFrameFunction(fn);
         if (fn && !owned.fn) return;

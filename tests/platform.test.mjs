@@ -21,10 +21,11 @@ import { createBundlePackageProvider } from '../dist/foundation/bundle-provider.
 import { parseOfficialPresentation } from '../dist/foundation/presentation.mjs';
 import { OFFICIAL_FOUNDATIONS } from '../dist/official/foundations.mjs';
 import { OFFICIAL_PACKAGES } from '../dist/official/packages.mjs';
-import { contentScriptsManifest } from '../dist/official/page-scripts.mjs';
+import { contentScriptsManifest, modeScripts } from '../dist/official/page-scripts.mjs';
 
 const read = (path) => readFile(new URL('../dist/' + path, import.meta.url));
 test('플러그인 버튼을 다시 그리거나 워커가 재시작해도 열기 요청을 복구한다', () => verifyManagerLauncher(read));
+test('라이트 모드에서 워커가 재시작해도 현재 문서의 모드를 유지한다', () => verifyManagerLauncher(read, 'lite'));
 const io = { readDescriptor: read };
 const digest = await sha256Hex(await read('sdk/catalog.mjs'));
 const admit = (bytes, official = false) =>
@@ -345,9 +346,10 @@ test('저장한 함수마다 지역 변수 블록의 ID가 다르고 불러올 �
     assert.deepEqual(ids(loaded), ids(project));
 });
 
-test('매니페스트에 등록된 편집기 모듈은 초기화 뒤 요청 처리 함수만 공개한다', async () => {
+test('라이트 모드의 편집기 모듈은 초기화 뒤 요청 처리 함수만 공개한다', async () => {
     const manifest = JSON.parse(await read('manifest.json'));
     const paths = manifest.content_scripts.filter(row => row.world === 'MAIN').flatMap(row => row.js)
+        .concat(modeScripts('lite').main)
         .filter(file => file.startsWith('foundations/block-data/editor/'));
     const page = { setTimeout, clearTimeout, TextEncoder, URL };
     const scripts = await Promise.all(paths.map(read));
@@ -355,6 +357,7 @@ test('매니페스트에 등록된 편집기 모듈은 초기화 뒤 요청 처�
     const editor = page[Symbol.for('entryroot.block-data.editor/1')];
     assert.ok(Object.isFrozen(editor));
     assert.deepEqual(Object.keys(editor).sort(), ['contract', 'receive']);
+    assert.equal((await editor.receive({ kind: 'PREPARE_EMPTY_PRESENTATION' })).active, false);
     const reply = await editor.receive({ kind: 'PRESENT_JSON', cacheKey: '0'.repeat(64), payload: '{' });
     assert.equal(reply.code, 'ENTRY_REQUEST_INVALID');
 });

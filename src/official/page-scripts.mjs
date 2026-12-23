@@ -25,12 +25,13 @@ export const MAIN_WORLD_SCRIPTS = Object.freeze(
         ['foundation', 'foundations/block-runtime/entry-adapter.js'],
         ['foundation', 'foundations/block-authoring/entry-adapter.js'],
         ['foundation', 'foundations/block-data/owner-outline.js'],
-        ['foundation', 'foundations/block-data/service-inline.js'],
-        ['foundation', 'foundations/block-data/saved-identity.js'],
-        ['foundation', 'foundations/block-data/function-labels.js'],
+
+        ['projection', 'foundations/block-data/service-inline.js'],
+        ['projection', 'foundations/block-data/saved-identity.js'],
+        ['projection', 'foundations/block-data/function-labels.js'],
         ['foundation', 'foundations/block-data/reference-integrity.js'],
         ['foundation', 'foundations/block-data/state-invariants.js'],
-        ['foundation', 'foundations/block-data/state-list-order.js'],
+        ['projection', 'foundations/block-data/state-list-order.js'],
         ['foundation', 'foundations/block-data/visible-frame.js'],
         ['foundation', 'foundations/asset-document/entry-adapter-v2-codec.js'],
         ['foundation', 'foundations/asset-document/entry-adapter-v2.js'],
@@ -93,18 +94,35 @@ export const ISOLATED_WORLD_SCRIPTS = Object.freeze(
     ].map((path) => Object.freeze({ tier: 'host', path })),
 );
 
+const shared = ({ tier, path }) =>
+    tier === 'foundation' &&
+    (path.startsWith('foundation/') ||
+        path.startsWith('foundations/block-data/') ||
+        path.startsWith('entry/'));
+
+const firstOptional = MAIN_WORLD_SCRIPTS.findIndex((row) => !shared(row));
+const prefixLength = firstOptional < 0 ? MAIN_WORLD_SCRIPTS.length : firstOptional;
+const paths = (rows) => rows.map((row) => row.path);
+
+export function modeScripts(mode) {
+    const remaining = MAIN_WORLD_SCRIPTS.slice(prefixLength);
+    if (mode === 'lite') return { main: paths(remaining.filter(shared)), isolated: [] };
+    if (mode !== 'normal') throw Error('EDITOR_MODE_INVALID');
+    return {
+        main: paths(remaining),
+        isolated: paths(ISOLATED_WORLD_SCRIPTS).filter((file) => file !== 'entry/host.js'),
+    };
+}
+
 export function contentScriptsManifest() {
     return [
         {
             matches: [...PAGE_SCRIPT_MATCHES],
-            js: MAIN_WORLD_SCRIPTS.map((s) => s.path),
+            js: paths(MAIN_WORLD_SCRIPTS.slice(0, prefixLength)),
             run_at: 'document_start',
             world: 'MAIN',
         },
-        {
-            matches: [...PAGE_SCRIPT_MATCHES],
-            js: ISOLATED_WORLD_SCRIPTS.map((s) => s.path),
-            run_at: 'document_idle',
-        },
+        { matches: [...PAGE_SCRIPT_MATCHES], js: ['entry/start.js'], run_at: 'document_start' },
+        { matches: [...PAGE_SCRIPT_MATCHES], js: ['entry/host.js'], run_at: 'document_idle' },
     ];
 }

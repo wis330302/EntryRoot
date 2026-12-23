@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { contentScriptsManifest } from '../src/official/page-scripts.mjs';
+import { contentScriptsManifest, modeScripts } from '../src/official/page-scripts.mjs';
 import { OFFICIAL_FOUNDATIONS } from '../src/official/foundations.mjs';
 import { parseOfficialPresentation } from '../src/foundation/presentation.mjs';
 import { serializeOfficialTimePackage } from '../plugins/time/index.mjs';
@@ -32,7 +32,7 @@ async function list(dir, base = '') {
         .sort();
 }
 
-const input = (await list(source)).filter((name) => !name.startsWith('sdk/') || name === 'sdk/catalog.mjs');
+const input = (await list(source)).filter(name => !name.startsWith('sdk/') || ['sdk/catalog.mjs', 'sdk/builder.mjs'].includes(name));
 const files = new Map(
     await Promise.all(input.map(async (name) => [name, await readFile(path.join(source, name))])),
 );
@@ -83,7 +83,7 @@ files.set(
         .join('\n') + '\n',
 );
 
-checkFiles(files, manifest);
+checkFiles(files, manifest, modeScripts('normal'));
 
 await mkdir(output, { recursive: true });
 const existing = await list(output);

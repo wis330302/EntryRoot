@@ -14,6 +14,12 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
     };
     async function dispatch(request) {
         const { artifactCompilerOwner, JSON, exactKeys, capture, snapshot, bind } = open();
+        if (request?.kind === 'PREPARE_EMPTY_PRESENTATION' && exactKeys(request, ['kind'])) {
+            if (!active && (await artifactCompilerOwner?.reconcileMaterialized?.()) === null) {
+                return { status: 'NOT_READY', code: 'ENTRY_CONTRACT_MISMATCH' };
+            }
+            return { status: 'READY', active };
+        }
         for (let round = 0; round < 5 && artifactCompilerOwner?.finishBoardRedraw?.() === true; round += 1) {
             await new Promise((resolve) => setTimeout(resolve, 0));
         }
