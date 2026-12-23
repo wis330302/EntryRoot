@@ -1130,6 +1130,11 @@
     };
 
     const LEGACY_FLOW_TYPE = /^entryroot_flow_[0-9a-f]{24}_([a-z][a-z0-9_]*)$/;
+    const scaleType = ({ ownerKey, capability, nativeBlock }) =>
+        'entryroot_flow_' +
+        stableHex([ownerKey, capability, nativeBlock].join('\u0000')).slice(0, 24) +
+        '_' +
+        nativeBlock;
     const legacyChoiceFor = (node) => {
         const type = String(node?.type || '');
         const match = LEGACY_FLOW_TYPE.exec(type);
@@ -1578,8 +1583,9 @@
                 : null;
         const rewriteNode = (node) => {
             if (!node || typeof node !== 'object') return node;
-            const configuration = choices.get(String(node.type || '')) || legacyChoiceFor(node);
-            const origin = defaultOrigins.get(String(node.id || ''));
+            const configuration =
+                choices.get(String(node.type || '')) || (!group.recovering && legacyChoiceFor(node));
+            const origin = !group.recovering && defaultOrigins.get(String(node.id || ''));
             const selected = !configuration
                 ? null
                 : configuration.kind === 'adapter'
@@ -1771,6 +1777,11 @@
             return portable?.arrange?.(next) ?? next;
         };
         const rewriteSerialized = (value, key) => {
+            if (group.recovering) {
+                return value.includes('entryroot_flow_')
+                    ? JSON.stringify(rewriteScripts(JSON.parse(value)))
+                    : value;
+            }
             const cached = cachedDefaultScript(key);
             if (cached?.source === value) {
                 compilerCacheFacts.exactHits += 1;
@@ -3040,6 +3051,38 @@
               : validConfiguration(item);
     const owner = Object.freeze({
         contract: CONTRACT,
+        recoverUncompiled(project, pending, backup = false) {
+            if (!repeatProvider?.storedChoice || !pending.length) return project;
+
+            if (backup && pending.every((node) => choices.has(node.type))) return project;
+            const table = new Map();
+            let accepted = 0;
+            for (const node of pending) {
+                const type = node.type;
+                const nativeBlock = LEGACY_FLOW_TYPE.exec(type)?.[1];
+                const choice = table.get(type) || repeatProvider.storedChoice(nativeBlock, project);
+                if (!choice || (!table.has(type) && scaleType(choice) !== type)) continue;
+                const schema = globalThis.Entry?.block?.[nativeBlock];
+                const modeIndex = schema?.params?.length;
+                if (
+                    !Number.isInteger(modeIndex) ||
+                    !Array.isArray(node.params) ||
+                    node.params.length !== modeIndex + 1 ||
+                    node.params[modeIndex] !== 'scaled' ||
+                    (node.statements?.length || 0) !== (schema.statements?.length || 0) ||
+                    (node.statements || []).some((body) => !Array.isArray(body))
+                )
+                    return project;
+                accepted += 1;
+                if (!table.has(type)) table.set(type, { ...choice, customType: type, modeIndex });
+            }
+            if (!accepted) return project;
+
+            const source = { functions: [], variables: [], ...project };
+            const scope = { ...helperScope(source, true), recovering: true };
+            const result = compiler(source, false, null, true, null, table, scope);
+            return result.detail.repeats + result.detail.waits === accepted ? result.artifact : project;
+        },
         configure(specification) {
             if (
                 !specification ||
@@ -3081,9 +3124,7 @@
                     continue;
                 }
                 claimedNatives.add(item.nativeBlock);
-                const customType = `entryroot_flow_${stableHex(
-                    `${item.ownerKey}\u0000${item.capability}\u0000${item.nativeBlock}`,
-                ).slice(0, 24)}_${item.nativeBlock}`;
+                const customType = scaleType(item);
                 if (next.has(customType)) return null;
                 const configuration = Object.freeze({
                     ...clone(item),

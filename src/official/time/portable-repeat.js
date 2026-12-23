@@ -58,6 +58,24 @@
         ['direction_absolute', 'd'],
     ]);
     const loops = new Set(['repeat_basic', 'repeat_inf', 'repeat_while_true']);
+    // 작품이 팔레트보다 먼저 열려도 같은 배율 목록을 쓴다. 저장된 값은 초깃값으로 덮지 않는다.
+    const storedChoice = (nativeBlock, project) => {
+        const source = globalThis[Symbol.for('entryroot.time-stored-scale/1')];
+        if (source?.capability !== capability || (!loops.has(nativeBlock) && nativeBlock !== 'wait_second'))
+            return null;
+        const { ownerKey, scaleIndex, scaleModel } = source;
+        const scaleEntryId = scaleModel.id;
+        const existing = project.variables?.find((v) => v?.id === scaleEntryId);
+        if (
+            existing &&
+            (existing.variableType !== 'list' ||
+                existing.object != null ||
+                !Array.isArray(existing.array) ||
+                existing.array.length < scaleIndex)
+        )
+            return null;
+        return { ownerKey, nativeBlock, capability, scaleKind: 'list', scaleEntryId, scaleIndex, scaleModel };
+    };
     const handles = (c) => c?.capability === capability && !c.kind && loops.has(c.nativeBlock);
     const roles = (c) =>
         (c.nativeBlock === 'repeat_basic' ? ['plain', 'motion', 'lifetime'] : ['plain', 'motion'])
@@ -2621,7 +2639,7 @@
             if (f.localVariables.some((v) => v.id?.startsWith(c.scope))) {
                 throw new Error('ENTRY_FLOW_CHOICE_LOCAL_COLLISION');
             }
-            f.localVariables.push(...locals);
+            f.localVariables = f.localVariables.concat(locals);
             f.useLocalVariables = true;
             const test = emit(c, 'True', {}, {}, 'ertr3' + kind + flags + token);
             const out = when(c, test, sequence);
@@ -3150,6 +3168,7 @@
             live,
             connectSignals,
             stripSignals,
+            storedChoice,
         }),
     });
 })();

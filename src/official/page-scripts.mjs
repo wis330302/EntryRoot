@@ -9,6 +9,7 @@ export const MAIN_WORLD_SCRIPTS = Object.freeze(
         ['foundation', 'foundation/change-notify.js'],
         ['official', 'official/physics/displacement.js'],
         ['foundation', 'entry/progress-main.js'],
+        ['official', 'official/time/stored-scale.js'],
         ['official', 'official/time/portable-repeat.js'],
         ['official', 'official/time/physics-clock.js'],
         ['foundation', 'foundations/block-data/flow-choice.js'],

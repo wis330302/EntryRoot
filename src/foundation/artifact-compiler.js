@@ -1229,7 +1229,7 @@
             ]),
         ].filter(([holder]) => holder && typeof holder === 'object');
 
-    const lowerFlowBlocks = (artifact, onlyMissing) => {
+    const lowerFlowBlocks = (artifact, onlyMissing, pending) => {
         const blocks = globalThis.Entry?.block || {};
         let lowered = 0;
         const visit = (value) => {
@@ -1249,6 +1249,8 @@
                 value.type = match[1];
                 value.params = value.params.slice(0, -1);
                 lowered += 1;
+            } else if (match && (!onlyMissing || !blocks[value.type])) {
+                pending?.push(value);
             }
             if (Array.isArray(value.params)) visit(value.params);
             if (Array.isArray(value.statements)) visit(value.statements);
@@ -1282,23 +1284,37 @@
         }
         return false;
     };
+    const recoverFlowBlocks = (artifact, pending, backup = false) => {
+        if (!pending.length) return artifact;
+        const owner = globalThis[Symbol.for('entryroot.flow-choices/1')];
+        try {
+            return owner?.recoverUncompiled?.(artifact, pending, backup) ?? artifact;
+        } catch {
+            return artifact;
+        }
+    };
 
     const lowerMissingFlowBlocks = (source) => {
         try {
             if (!hasMissingFlowBlocks(source)) return source;
             const copy = clone(source);
-            return lowerFlowBlocks(copy, true) ? copy : source;
+            const pending = [];
+            const lowered = lowerFlowBlocks(copy, true, pending);
+            const recovered = recoverFlowBlocks(copy, pending);
+            return lowered || recovered !== copy ? recovered : source;
         } catch {
             return source;
         }
     };
-
     // 저장본에 남은 흐름 선택 블록을 엔트리가 읽을 수 있는 형식으로 바꾼다.
-    const lowerUncompiledFlowBlocks = (artifact) => {
+    const lowerUncompiledFlowBlocks = (artifact, backup = false) => {
+        const pending = [];
         try {
-            lowerFlowBlocks(artifact, false);
-        } catch {}
-        return artifact;
+            lowerFlowBlocks(artifact, false, pending);
+        } catch {
+            return artifact;
+        }
+        return recoverFlowBlocks(artifact, pending, backup);
     };
 
     const backupNotes = () => {
@@ -1351,16 +1367,14 @@
             const source = withNativeStringify(() => passExport(() => Reflect.apply(baseExport, this, args)));
             if (!source || typeof source !== 'object') return source;
             if (!transforms.size) {
-                lowerUncompiledFlowBlocks(source);
-                compactArtifact(source);
-                ownedArtifacts.add(source);
-                return source;
+                const output = lowerUncompiledFlowBlocks(source);
+                compactArtifact(output);
+                ownedArtifacts.add(output);
+                return output;
             }
 
             if (!siteSaving() && exportIntent() === 'backup') {
-                lowerUncompiledFlowBlocks(source);
-
-                let backup = source;
+                let backup = lowerUncompiledFlowBlocks(source, true);
                 let failed = false;
                 for (const [id, record] of [...transforms.entries()].sort((left, right) =>
                     left[0].localeCompare(right[0], 'en'),
@@ -1378,7 +1392,10 @@
                 const notes = backupNotes();
                 if (notes) backup[BACKUP_NOTES] = notes;
 
-                if (failed) checkOutput(backup, 'backup');
+                if (failed) {
+                    backup = lowerUncompiledFlowBlocks(backup);
+                    checkOutput(backup, 'backup');
+                }
                 ownedArtifacts.add(backup);
                 return backup;
             }
@@ -1443,13 +1460,13 @@
                 for (const [id, record] of transforms) {
                     report(record, { status: 'FAILED', id, code });
                 }
-                lowerUncompiledFlowBlocks(source);
-                checkOutput(source, 'save');
-                ownedArtifacts.add(source);
-                return source;
+                const output = lowerUncompiledFlowBlocks(source);
+                checkOutput(output, 'save');
+                ownedArtifacts.add(output);
+                return output;
             }
             for (const [record, event] of pendingReports) report(record, event);
-            lowerUncompiledFlowBlocks(artifact);
+            artifact = lowerUncompiledFlowBlocks(artifact);
             compactArtifact(artifact);
             checkOutput(artifact, 'save');
             ownedArtifacts.add(artifact);

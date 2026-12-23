@@ -29,6 +29,8 @@ test('한 확장에서 공통 블록 도구와 일반 모드 전용 스크립트
     assert.throws(() => modeScripts('unknown'), /EDITOR_MODE_INVALID/);
     assert.ok(main.includes('official/physics/displacement.js'));
     assert.ok(main.includes('official/time/portable-repeat.js'));
+    assert.ok(main.includes('official/time/stored-scale.js'));
+    assert.ok(main.indexOf('official/time/stored-scale.js') < main.indexOf('official/time/portable-repeat.js'));
     assert.ok(isolated.includes('foundations/code/host.js'));
     const all = [...common, ...main, ...isolated];
     assert.equal(new Set(all).size, all.length);
