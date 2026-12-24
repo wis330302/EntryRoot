@@ -62,6 +62,7 @@
         if (!scale?.nativeBlocks.includes(nativeBlock)) return null;
         const { ownerKey, scaleModel, scaleIndex } = scale;
         return {
+            ...scale.forms?.[nativeBlock],
             ownerKey,
             nativeBlock,
             capability,

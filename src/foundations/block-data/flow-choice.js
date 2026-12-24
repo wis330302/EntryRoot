@@ -25,6 +25,11 @@
     };
     const choices = new Map();
 
+    const restored = new Map();
+    const activeChoices = new Map();
+    const paletteHas = (type) => choices.has(type);
+    let storedProjection = false;
+
     const retained = new Map();
     const addresses = (project) => globalThis[Symbol.for('entryroot.choice-bindings/1')]?.addresses(project);
     const installedTypes = new Set();
@@ -88,9 +93,11 @@
     const escapePattern = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const scriptMayNeedRewrite = (value) => {
         if (!compilerPattern) {
-            const tokens = [...(choices.size ? ['"entryroot_flow_'] : []), ...defaultOrigins.keys()].map(
-                (item) =>
-                    item.startsWith('"') ? escapePattern(item) : escapePattern(JSON.stringify(String(item))),
+            const tokens = [
+                ...(activeChoices.size ? ['"entryroot_flow_'] : []),
+                ...defaultOrigins.keys(),
+            ].map((item) =>
+                item.startsWith('"') ? escapePattern(item) : escapePattern(JSON.stringify(String(item))),
             );
             compilerPattern = tokens.length ? new RegExp(tokens.join('|')) : /$a/;
         }
@@ -197,6 +204,13 @@
     };
     const firstContentDifference = (left, right, path = '$', root = true) => {
         if (Object.is(left, right)) return null;
+        if (Array.isArray(left) !== Array.isArray(right)) {
+            return {
+                path,
+                left: Array.isArray(left) ? 'array' : typeof left,
+                right: Array.isArray(right) ? 'array' : typeof right,
+            };
+        }
         if (!left || !right || typeof left !== 'object' || typeof right !== 'object') {
             return { path, left: String(left).slice(0, 120), right: String(right).slice(0, 120) };
         }
@@ -628,7 +642,7 @@
 
     const liveFrameRestorable = (Entry) => {
         const frames = new Map(
-            [...choices.values()]
+            [...activeChoices.values()]
                 .filter((item) => item.kind === 'frame')
                 .map((item) => [item.nativeBlock, item]),
         );
@@ -1106,7 +1120,7 @@
                 if (['repeat_basic', 'repeat_inf', 'repeat_while_true'].includes(configuration.nativeBlock)) {
                     if (repeatProvider?.live && repeatProvider.handles(configuration)) {
                         liveRepeat ||= repeatProvider.live({
-                            choices,
+                            choices: activeChoices,
                             stateValue,
                             frameCalc,
                             frameScope,
@@ -1218,10 +1232,36 @@
         return identity;
     };
     const flowHelper = /^ers0[0-9a-f]{48}cadr$/;
+    const localCredit = /_ertr[0-9a-f]{48}credit$/;
+
+    const hasSavedRepeat = (functions, variables) =>
+        functions.some(
+            (f) => flowHelper.test(f?.id) || f?.localVariables?.some?.((v) => localCredit.test(v?.id)),
+        ) || variables.some((v) => /^ersfc[0-9a-f]{20}credit$/.test(v?.id_ ?? v?.id));
+    const savedSelections = (project) => {
+        const functions = project?.functions || [];
+        const match = (code) =>
+            FRAME_SAVED_MARK.test(typeof code === 'string' ? code : JSON.stringify(code ?? null));
+        return {
+            repeat: hasSavedRepeat(functions, project?.variables || []),
+            frame:
+                (project?.objects || []).some((o) => match(o?.script)) ||
+                functions.some((f) => match(f?.content)),
+        };
+    };
 
     const helperScope = (project, writing) => {
         let last = -1;
         for (const fn of project.functions) {
+            if (!writing && fn?.localVariables?.length) {
+                for (const v of fn.localVariables) {
+                    const scoped = /_ertr[0-9a-f]{40}ef10([0-9a-f]{4})credit$/.exec(v?.id);
+                    if (!scoped) continue;
+                    const token = scoped[0].slice(5, -6);
+                    const code = typeof fn.content === 'string' ? fn.content : JSON.stringify(fn.content);
+                    if (code?.includes(token + '"')) last = Math.max(last, parseInt(scoped[1], 16));
+                }
+            }
             if (!flowHelper.test(fn?.id)) continue;
             const match = /ef10([0-9a-f]{4})cadr$/.exec(fn.id);
             last = Math.max(last, match ? parseInt(match[1], 16) : 0);
@@ -1239,7 +1279,6 @@
         const identity = (conf, role, slot) => contextIdentity(conf, role, slot, hash);
         return { hash, identity, tag };
     };
-    const activeChoices = choices;
     const compiler = (
         sourceProject,
         classic = false,
@@ -1602,7 +1641,7 @@
             if (group.recovering && configuration && !acceptsStored(node, configuration))
                 configuration = null;
             if (Array.isArray(node._backupParams)) node._backupParams = node._backupParams.map(rewriteNode);
-            const origin = !group.recovering && defaultOrigins.get(String(node.id || ''));
+            const origin = !scope && defaultOrigins.get(String(node.id || ''));
             const selected = !configuration
                 ? null
                 : configuration.kind === 'adapter'
@@ -1781,10 +1820,9 @@
                 }
                 throw new Error('ENTRY_FLOW_CHOICE_NATIVE_UNSUPPORTED');
             }
-            node.params = (node.params || []).map((value) =>
-                value && typeof value === 'object' ? rewriteNode(value) : value,
-            );
-            node.statements = (node.statements || []).map((body) => body.map(rewriteNode));
+            if (Array.isArray(node.params)) node.params = node.params.map(rewriteNode);
+            if (Array.isArray(node.statements))
+                node.statements = node.statements.map((body) => body.map(rewriteNode));
             return node;
         };
         let previousObjectId;
@@ -1794,7 +1832,7 @@
             return portable?.arrange?.(next) ?? next;
         };
         const rewriteSerialized = (value, key) => {
-            if (group.recovering) {
+            if (scope) {
                 return value.includes('entryroot_flow_')
                     ? JSON.stringify(rewriteScripts(JSON.parse(value)))
                     : value;
@@ -2649,6 +2687,7 @@
                     defaultConfiguration &&
                     projectNativeDefaults &&
                     !group.tag &&
+                    paletteHas(defaultConfiguration.customType) &&
                     typeof node.id === 'string' &&
                     node.id
                 ) {
@@ -2673,10 +2712,9 @@
                         return node;
                     }
                 }
-                node.params = (node.params || []).map((value) =>
-                    value && typeof value === 'object' ? rewrite(value) : value,
-                );
-                node.statements = (node.statements || []).map((body) => body.map(rewrite));
+                if (Array.isArray(node.params)) node.params = node.params.map(rewrite);
+                if (Array.isArray(node.statements))
+                    node.statements = node.statements.map((body) => body.map(rewrite));
                 return node;
             };
             const rewriteScripts = (value) => (value || []).map((thread) => thread.map(rewrite));
@@ -2764,33 +2802,35 @@
                 if (replay.has(key)) throw new Error('ENTRY_FLOW_DUPLICATE_HELPER');
                 replay.set(key, historicalIdentity(descriptor, models.get(id)));
             }
-            const comparableBuild = () =>
-                roundTripComparable(
-                    compiler(
-                        clone(project),
-                        !usedPortable && !current,
-                        replay,
-                        current,
-                        board,
-                        choices,
-                        group,
-                    ).artifact,
-                    usedHelpers,
-                    internalResources,
+            const comparableBuild = () => {
+                const result = compiler(
+                    clone(project),
+                    !usedPortable && !current,
+                    replay,
+                    current,
+                    board,
+                    choices,
+                    group,
                 );
+                const { repeats, waits, frames } = result.detail;
+                if (repeats + waits + frames !== projected) throw new Error('ENTRY_FLOW_CHOICE_COUNT');
+                return roundTripComparable(result.artifact, usedHelpers, internalResources);
+            };
             const comparableRoundTrip = comparableBuild();
             const comparableSource = roundTripComparable(sourceProject, usedHelpers, internalResources);
-            let matches = !verifyRoundTrip || canonical(comparableRoundTrip) === canonical(comparableSource);
+            const difference =
+                verifyRoundTrip && firstContentDifference(comparableRoundTrip, comparableSource, '$', false);
+            let matches = !difference;
             if (!matches && usedPortable && !board.historical) {
                 board.previousCapture = true;
-                matches = canonical(comparableBuild()) === canonical(comparableSource);
+                matches = !firstContentDifference(comparableBuild(), comparableSource, '$', false);
             }
             if (!matches) {
                 return {
                     project: sourceProject,
                     changed: false,
                     code: 'ROUND_TRIP_MISMATCH',
-                    difference: firstContentDifference(comparableRoundTrip, comparableSource),
+                    difference,
                 };
             }
             return {
@@ -2801,8 +2841,9 @@
                 scaledProjected: projected,
                 defaultProjected: projectedDefaults,
             };
-        } catch {
-            return { project: sourceProject, changed: false, code: 'PROJECTION_FAILED' };
+        } catch (error) {
+            const reason = /^ENTRY_FLOW_[A-Z_]+$/.test(error?.message) ? error.message : null;
+            return { project: sourceProject, changed: false, code: 'PROJECTION_FAILED', reason };
         }
     };
 
@@ -2827,67 +2868,36 @@
             transform: compiler,
             backup,
             needsReconcile(Entry) {
-                const stored = Entry?.variableContainer?.functions_;
-                if (!stored || typeof stored !== 'object') return false;
+                const container = Entry?.variableContainer;
+                const functions = container?.functions_ || {};
                 return (
-                    [...choices.values()].some(
-                        (configuration) =>
-                            scaledChoice(configuration) &&
-                            repeatIdentities(configuration).some((item) =>
-                                Object.hasOwn(stored, item.identity.functionId),
-                            ),
-                    ) ||
-                    Object.keys(stored).some((id) => /^ers0[0-9a-f]{48}cadr$/.test(id)) ||
-                    Object.values(Entry.variableContainer.variables_ || {}).some((v) =>
-                        /^ersfc[0-9a-f]{20}credit$/.test(v?.id_ ?? v?.id),
-                    ) ||
+                    Object.keys(functions).some((id) => flowHelper.test(id)) ||
+                    hasSavedRepeat(Object.values(functions), Object.values(container?.variables_ || {})) ||
                     liveFrameRestorable(Entry)
                 );
             },
             reproject(source, context) {
+                if (restored.size && !context?.sourceOwned && !context?.deferNativeDefaults) {
+                    restored.clear();
+                    refreshChoices();
+                }
                 if (context?.sourceOwned !== true && defaultOrigins.size) {
                     defaultOrigins.clear();
                     clearCompilerCache('external-reproject');
                 }
                 const { project: artifact, renamed } = renameLegacyFlowTypes(source);
+                const saved = savedSelections(artifact);
+                const table = projectionTable(artifact, saved);
+                if (!table.size) return { artifact, changed: renamed > 0 };
 
                 const nativeTypes = new Set(
                     [...choices.values()]
                         .filter((item) => item.kind !== 'frame')
                         .map((item) => item.nativeBlock),
                 );
-                const generatedHelperIds = new Set(
-                    [...choices.values()]
-                        .filter((configuration) => scaledChoice(configuration))
-                        .flatMap((configuration) =>
-                            repeatIdentities(configuration).map((item) => item.identity.functionId),
-                        ),
-                );
-
-                const hasFrameSaved =
-                    ([...choices.values()].some((configuration) => configuration.kind === 'frame') &&
-                        [
-                            ...(artifact?.objects || []).map((object) => object?.script),
-                            ...(artifact?.functions || []).map((model) => model?.content),
-                        ].some((code) =>
-                            FRAME_SAVED_MARK.test(
-                                typeof code === 'string' ? code : JSON.stringify(code ?? null),
-                            ),
-                        )) ||
-                    (artifact?.variables || []).some((v) =>
-                        /^ersfc[0-9a-f]{20}credit$/.test(String(v?.id)),
-                    ) ||
-                    (artifact?.functions || []).some((f) =>
-                        f.localVariables?.some((v) => /_ertr[0-9a-f]{48}credit$/.test(String(v?.id))),
-                    );
-                const hasGeneratedHelper = (artifact?.functions || []).some(
-                    (model) =>
-                        generatedHelperIds.has(String(model?.id)) ||
-                        /^ers0[0-9a-f]{48}cadr$/.test(String(model?.id)),
-                );
                 let targetCount = 0;
                 const pending = [];
-                const inspectNative = context?.sourceOwned !== true && !hasGeneratedHelper && !hasFrameSaved;
+                const inspectNative = context?.sourceOwned !== true && !saved.repeat && !saved.frame;
                 const editable = inspectNative ? editableScripts(artifact) : null;
                 for (const object of editable?.objects || []) {
                     try {
@@ -2925,13 +2935,17 @@
                         },
                     };
                 }
-                const outcome = projector(artifact, true, context?.deferNativeDefaults !== true);
+                const outcome = projector(artifact, true, context?.deferNativeDefaults !== true, table);
+                if (outcome.scaledProjected && table !== choices) retainProjection(table);
                 return {
                     artifact: outcome.changed ? outcome.project : artifact,
                     changed: outcome.changed || renamed > 0,
                     detail: {
                         changed: outcome.changed || renamed > 0,
                         code: outcome.code,
+                        ...(outcome.reason ? { reason: outcome.reason } : {}),
+                        ...(outcome.difference ? { path: outcome.difference.path } : {}),
+                        selected: outcome.scaledProjected || 0,
                         projected: outcome.projected || 0,
                         renamed,
                     },
@@ -3088,20 +3102,24 @@
                 (choice.nativeBlock !== 'repeat_while_true' || ['until', 'while'].includes(node.params[1])))
         );
     };
+    const catalog = globalThis[Symbol.for('entryroot.stored-choices/1')];
+    const scaleConfigurationFor = (item) =>
+        Object.freeze({
+            ...clone(item),
+            customType: scaleType(item),
+            modeIndex: globalThis.Entry?.block?.[item.nativeBlock]?.params?.length,
+        });
+    const storedConfiguration = (native) => {
+        const frame = catalog?.frames?.find((c) => c.nativeBlock === native);
+        if (frame && validFrameConfiguration(frame)) return frameConfigurationFor(frame);
+        const item = repeatProvider?.storedChoice?.(native);
+        return item ? scaleConfigurationFor(item) : null;
+    };
     const savedChoice = (type) => {
         if (retained.has(type)) return retained.get(type);
         const native = LEGACY_FLOW_TYPE.exec(type)?.[1];
-        if (!native) return null;
-        const frame = globalThis[Symbol.for('entryroot.stored-choices/1')]?.frames?.find(
-            (c) => c.nativeBlock === native,
-        );
-        if (frame && validFrameConfiguration(frame)) {
-            const configuration = frameConfigurationFor(frame);
-            return configuration?.customType === type ? configuration : null;
-        }
-        const choice = repeatProvider?.storedChoice?.(native);
-        if (!choice || scaleType(choice) !== type) return null;
-        return { ...choice, customType: type, modeIndex: globalThis.Entry?.block?.[native]?.params?.length };
+        const configuration = native && storedConfiguration(native);
+        return configuration?.customType === type ? configuration : null;
     };
     const usable = (project, choice) => {
         if (choice.kind) return true;
@@ -3113,6 +3131,50 @@
                 (choice.scaleKind !== 'list' ||
                     (Array.isArray(existing.array) && existing.array.length >= choice.scaleIndex)))
         );
+    };
+    const refreshChoices = () => {
+        activeChoices.clear();
+        for (const [type, config] of [...restored, ...choices]) {
+            activeChoices.set(type, config);
+            retained.set(type, config);
+        }
+        repeatProvider?.connectSignals?.(activeChoices, stateValue);
+        clearCompilerCache('configuration');
+    };
+
+    const projectionTable = (project, saved) => {
+        if (!storedProjection || !catalog || !(saved.repeat || saved.frame)) return choices;
+        const claimed = new Set([...choices.values()].map((item) => item.nativeBlock));
+        let table = choices;
+        const candidates = [
+            ...(saved.repeat ? catalog.scale?.nativeBlocks || [] : []),
+            ...(saved.frame ? (catalog.frames || []).map((item) => item.nativeBlock) : []),
+        ];
+        for (const native of candidates) {
+            if (claimed.has(native)) continue;
+            const item = storedConfiguration(native);
+            if (
+                !item ||
+                !validChoice(item) ||
+                !Number.isInteger(item.modeIndex) ||
+                !usable(project, item) ||
+                !ensureRepeatDriver()
+            )
+                continue;
+            if (table === choices) table = new Map(choices);
+            table.set(item.customType, item);
+        }
+        return table;
+    };
+    const retainProjection = (table) => {
+        let changed = false;
+        for (const [type, config] of table) {
+            if (choices.has(type) || restored.has(type)) continue;
+            if (!installSchema(config)) throw new Error('ENTRY_FLOW_CHOICE_SCHEMA_MISSING');
+            restored.set(type, config);
+            changed = true;
+        }
+        if (changed) refreshChoices();
     };
     const recoverUncompiled = (project, pending) => {
         const table = new Map();
@@ -3130,6 +3192,10 @@
     const owner = Object.freeze({
         contract: CONTRACT,
         recoverUncompiled,
+        enableStoredProjection() {
+            storedProjection = true;
+            return ensureRegistered();
+        },
         configure(specification) {
             if (
                 !specification ||
@@ -3171,13 +3237,9 @@
                     continue;
                 }
                 claimedNatives.add(item.nativeBlock);
-                const customType = scaleType(item);
+                const configuration = scaleConfigurationFor(item);
+                const { customType } = configuration;
                 if (next.has(customType)) return null;
-                const configuration = Object.freeze({
-                    ...clone(item),
-                    customType,
-                    modeIndex: globalThis.Entry?.block?.[item.nativeBlock]?.params?.length,
-                });
                 if (!Number.isInteger(configuration.modeIndex) || !installSchema(configuration)) {
                     return null;
                 }
@@ -3193,10 +3255,8 @@
                 choices.clear();
                 for (const [type, configuration] of next) {
                     choices.set(type, configuration);
-                    retained.set(type, configuration);
                 }
-                repeatProvider?.connectSignals?.(choices, stateValue);
-                clearCompilerCache('configuration');
+                refreshChoices();
             }
             return Object.freeze({
                 entries: Object.freeze(
@@ -3212,7 +3272,7 @@
         prune() {
             let changed = false;
             for (const type of [...installedTypes]) {
-                if (choices.has(type)) continue;
+                if (activeChoices.has(type)) continue;
                 if (globalThis.Entry?.block?.[type]?.__entryRootFlowChoice?.contract === CONTRACT) {
                     delete globalThis.Entry.block[type];
                 }
@@ -3231,7 +3291,7 @@
             );
         },
         reproject(project) {
-            return projector(project);
+            return projector(project, true, true, projectionTable(project, savedSelections(project)));
         },
         reprojectPrevious(project, currentId, previousModel, previousKey) {
             const table = new Map(choices);

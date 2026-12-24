@@ -4553,6 +4553,7 @@
             })
         )
             setTimeout(register, 100);
+        else globalThis[Symbol.for('entryroot.flow-choices/1')]?.enableStoredProjection?.();
     };
     register();
 })();

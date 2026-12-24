@@ -34,6 +34,36 @@ globalThis[Symbol.for('entryroot.stored-choices/1')] = {
             'object': null,
         },
         'nativeBlocks': ['repeat_basic', 'repeat_inf', 'repeat_while_true', 'wait_second'],
+        'forms': {
+            'repeat_basic': {
+                'template': '%1 번 반복하기 %3 %2',
+                'options': [
+                    { 'value': 'default', 'label': '기본' },
+                    { 'value': 'scaled', 'label': '시간 속도' },
+                ],
+            },
+            'repeat_inf': {
+                'template': '계속 반복하기 %3 %1',
+                'options': [
+                    { 'value': 'default', 'label': '기본' },
+                    { 'value': 'scaled', 'label': '시간 속도' },
+                ],
+            },
+            'repeat_while_true': {
+                'template': '%1 %2 반복하기 %4 %3',
+                'options': [
+                    { 'value': 'default', 'label': '기본' },
+                    { 'value': 'scaled', 'label': '시간 속도' },
+                ],
+            },
+            'wait_second': {
+                'template': '%1 초 기다리기 %3 %2',
+                'options': [
+                    { 'value': 'default', 'label': '기본' },
+                    { 'value': 'scaled', 'label': '시간 속도' },
+                ],
+            },
+        },
     },
     'frames': [
         {
