@@ -29,6 +29,10 @@ test('한 확장에서 공통 블록 도구와 일반 모드 전용 스크립트
     assert.throws(() => modeScripts('unknown'), /EDITOR_MODE_INVALID/);
     assert.ok(main.includes('official/physics/displacement.js'));
     assert.ok(main.includes('official/time/portable-repeat.js'));
+    const oldTime = ['control-forms', 'control-upgrade'].map(name => 'official/time/' + name + '.js');
+    assert.ok(oldTime.every(file => main.includes(file) && !lite.main.includes(file)));
+    assert.ok(main.indexOf('foundation/artifact-compiler.js') < main.indexOf(oldTime[0]));
+    assert.ok(main.indexOf(oldTime[0]) < main.indexOf(oldTime[1]));
     const codecs = ['choice-bindings', 'stored-choices', 'repeat-compiler', 'flow-choice', 'value-choice']
         .map(name => 'foundations/block-data/' + name + '.js');
     assert.deepEqual(manifest.content_scripts[0].js.slice(-codecs.length), codecs);

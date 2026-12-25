@@ -255,8 +255,9 @@
         }
         return output;
     };
-    const roundTripComparable = (source, helperIds, resourceIds) => {
+    const roundTripComparable = (source, peer, helperIds, resourceIds) => {
         const output = clone(source);
+        const contents = new Map(peer.functions.map((f) => [f.id, f.content]));
         for (const object of output.objects || []) {
             try {
                 const scripts = typeof object.script === 'string' ? JSON.parse(object.script) : object.script;
@@ -265,6 +266,8 @@
         }
         for (const model of output.functions || []) {
             if (!helperIds.has(String(model?.id))) {
+                if (typeof model.content === 'string' && contents.get(model.id) === model.content) continue;
+
                 try {
                     const content =
                         typeof model.content === 'string' ? JSON.parse(model.content) : model.content;
@@ -282,6 +285,12 @@
                 delete model.name;
             try {
                 const content = typeof model.content === 'string' ? JSON.parse(model.content) : model.content;
+
+                const head = content?.[0]?.[0];
+                if (head?.type === 'function_create' || head?.type === 'function_create_value') {
+                    if (Number.isFinite(head.x)) delete head.x;
+                    if (Number.isFinite(head.y)) delete head.y;
+                }
                 model.content = normalizeGeneratedBlockShape(content);
             } catch {}
         }
@@ -353,6 +362,15 @@
     const generated = (id, type, params = [], statements = [], source = null) => {
         if (source && typeof source === 'object') {
             const result = clone(source);
+
+            if (
+                source.type?.startsWith('func_') &&
+                type.startsWith('entryroot_flow_') &&
+                Array.isArray(source._backupParams) &&
+                canonical(source._backupParams) === canonical(source.params)
+            ) {
+                delete result._backupParams;
+            }
             result.id = id;
             result.type = type;
             result.params = params;
@@ -1218,7 +1236,7 @@
         const current = contextIdentity(descriptor.configuration, descriptor.role);
         const content = typeof source.content === 'string' ? JSON.parse(source.content) : source.content;
         const root = content[0][0];
-        const prefix = JSON.stringify(root.params).match(/"(ersfc[0-9a-f]{20})(?:mode|body)"/)?.[1];
+        const prefix = JSON.stringify(root.params).match(/"(ersfc[0-9a-f]{20})(?:mode|body|count)"/)?.[1];
         const blockPrefix = String(root.id).slice(0, 20);
         if (!prefix || !/^ers0[0-9a-f]{16}$/.test(blockPrefix)) {
             throw new Error('ENTRY_FLOW_HELPER_SIGNATURE');
@@ -1636,8 +1654,10 @@
                 : null;
         const rewriteNode = (node) => {
             if (!node || typeof node !== 'object') return node;
+            const held = group.alreadyOpen?.get(node.type)?.has(node.id);
             let configuration =
-                choices.get(String(node.type || '')) || (!group.recovering && legacyChoiceFor(node));
+                !held &&
+                (choices.get(String(node.type || '')) || (!group.recovering && legacyChoiceFor(node)));
             if (group.recovering && configuration && !acceptsStored(node, configuration))
                 configuration = null;
             if (Array.isArray(node._backupParams)) node._backupParams = node._backupParams.map(rewriteNode);
@@ -2284,12 +2304,27 @@
     const editableScripts = (project) =>
         globalThis[Symbol.for('entryroot.block-data.visible-frame/1')]?.strip?.(project) ?? project;
 
-    const projector = (
-        sourceProject,
-        verifyRoundTrip = true,
-        projectNativeDefaults = true,
-        choices = activeChoices,
-    ) => {
+    const openSelections = (project, choices) => {
+        const found = new Map();
+        const visit = (b) => {
+            if (Array.isArray(b)) return b.forEach(visit);
+            if (!b || typeof b !== 'object') return;
+            if (choices.has(b.type)) {
+                if (!found.has(b.type)) found.set(b.type, new Set());
+                found.get(b.type).add(b.id);
+            }
+            visit(b.params);
+            visit(b.statements);
+            visit(b._backupParams);
+        };
+        for (const model of [...project.objects, ...project.functions]) {
+            const data = model.script ?? model.content;
+            if (typeof data !== 'string') visit(data);
+            else if (data.includes('entryroot_flow_')) visit(JSON.parse(data));
+        }
+        return found;
+    };
+    const projectGroup = (sourceProject, verifyRoundTrip, projectNativeDefaults, choices) => {
         if (
             !sourceProject ||
             !Array.isArray(sourceProject.objects) ||
@@ -2301,9 +2336,11 @@
         try {
             const project = clone(sourceProject);
             const group = helperScope(project, false);
+            group.alreadyOpen = openSelections(project, choices);
             const retainedHelper = (id) =>
                 group.tag && flowHelper.test(id) && !id.endsWith(group.tag + 'cadr');
-            let current = !!repeatProvider?.stripSignals?.(project, group.hash, group.tag);
+            const signals = repeatProvider?.stripSignals?.(project, group.hash, group.tag);
+            let current = !!signals?.current;
             const removedLocals = new Set();
             const helperIds = new Map();
             const configurations = [...choices.values()];
@@ -2315,6 +2352,7 @@
                 group.tag,
             );
             const board = opened?.sites ?? new Map();
+            if (signals) board.signals = { ...signals, alreadyOpen: group.alreadyOpen };
             current ||= board.size > 0;
             for (const configuration of configurations) {
                 if (!scaledChoice(configuration)) continue;
@@ -2355,6 +2393,24 @@
                         legacy: true,
                         identity: { functionId },
                     });
+                    continue;
+                }
+
+                if (
+                    model.type === 'normal' &&
+                    model.useLocalVariables &&
+                    model.localVariables?.length === 2 &&
+                    model.localVariables[0]?.id === functionId + '_duration' &&
+                    model.localVariables[1]?.id === functionId + '_elapsed'
+                ) {
+                    const candidates = configurations.filter((c) => c.nativeBlock === 'wait_second');
+                    if (candidates.length === 1)
+                        helperIds.set(functionId, {
+                            configuration: candidates[0],
+                            role: 'wait',
+                            legacy: true,
+                            identity: { functionId },
+                        });
                     continue;
                 }
                 if (
@@ -2802,7 +2858,11 @@
                 if (replay.has(key)) throw new Error('ENTRY_FLOW_DUPLICATE_HELPER');
                 replay.set(key, historicalIdentity(descriptor, models.get(id)));
             }
-            const comparableBuild = () => {
+
+            const generatedIds = signals?.copies.size
+                ? new Set([...usedHelpers, ...signals.copies.keys()])
+                : usedHelpers;
+            const compareBuild = () => {
                 const result = compiler(
                     clone(project),
                     !usedPortable && !current,
@@ -2814,16 +2874,26 @@
                 );
                 const { repeats, waits, frames } = result.detail;
                 if (repeats + waits + frames !== projected) throw new Error('ENTRY_FLOW_CHOICE_COUNT');
-                return roundTripComparable(result.artifact, usedHelpers, internalResources);
+                if (!verifyRoundTrip) return null;
+                const rebuilt = roundTripComparable(
+                    result.artifact,
+                    sourceProject,
+                    generatedIds,
+                    internalResources,
+                );
+                const original = roundTripComparable(
+                    sourceProject,
+                    result.artifact,
+                    generatedIds,
+                    internalResources,
+                );
+                return firstContentDifference(rebuilt, original, '$', false);
             };
-            const comparableRoundTrip = comparableBuild();
-            const comparableSource = roundTripComparable(sourceProject, usedHelpers, internalResources);
-            const difference =
-                verifyRoundTrip && firstContentDifference(comparableRoundTrip, comparableSource, '$', false);
+            const difference = compareBuild();
             let matches = !difference;
             if (!matches && usedPortable && !board.historical) {
                 board.previousCapture = true;
-                matches = !firstContentDifference(comparableBuild(), comparableSource, '$', false);
+                matches = !compareBuild();
             }
             if (!matches) {
                 return {
@@ -2836,6 +2906,7 @@
             return {
                 project,
                 changed: true,
+                tag: group.tag,
                 code: 'EXACT_ROUND_TRIP',
                 projected: projected + projectedDefaults,
                 scaledProjected: projected,
@@ -2845,6 +2916,25 @@
             const reason = /^ENTRY_FLOW_[A-Z_]+$/.test(error?.message) ? error.message : null;
             return { project: sourceProject, changed: false, code: 'PROJECTION_FAILED', reason };
         }
+    };
+
+    const projector = (source, verify = true, defaults = true, table = activeChoices) => {
+        let result = projectGroup(source, verify, defaults, table);
+
+        while (result.tag && hasSavedRepeat(result.project.functions, result.project.variables)) {
+            const prior = projectGroup(result.project, verify, defaults, table);
+            if (!prior.scaledProjected || prior.tag >= result.tag) {
+                result.code = 'PARTIAL_ROUND_TRIP';
+                result.retained = { code: prior.code, reason: prior.reason, path: prior.difference?.path };
+                break;
+            }
+            prior.scaledProjected += result.scaledProjected;
+            prior.defaultProjected += result.defaultProjected;
+            prior.projected += result.projected;
+            result = prior;
+        }
+        delete result.tag;
+        return result;
     };
 
     const backup = (source) => {
@@ -2945,6 +3035,7 @@
                         code: outcome.code,
                         ...(outcome.reason ? { reason: outcome.reason } : {}),
                         ...(outcome.difference ? { path: outcome.difference.path } : {}),
+                        ...(outcome.retained ? { retained: outcome.retained } : {}),
                         selected: outcome.scaledProjected || 0,
                         projected: outcome.projected || 0,
                         renamed,
@@ -3194,6 +3285,7 @@
         recoverUncompiled,
         enableStoredProjection() {
             storedProjection = true;
+            repeatProvider?.installStored?.();
             return ensureRegistered();
         },
         configure(specification) {
@@ -3294,9 +3386,10 @@
             return projector(project, true, true, projectionTable(project, savedSelections(project)));
         },
         reprojectPrevious(project, currentId, previousModel, previousKey) {
-            const table = new Map(choices);
+            const current = projectionTable(project, { repeat: true, frame: savedSelections(project).frame });
+            const table = new Map(current);
             let found = false;
-            for (const [type, c] of choices) {
+            for (const [type, c] of current) {
                 if (c.scaleEntryId !== currentId || c.scaleKind !== previousModel.variableType) continue;
                 found = true;
                 table.set(type, {
@@ -3308,9 +3401,14 @@
             }
             if (!found) return null;
             const result = projector(project, true, false, table);
+            if (result.retained) return { changed: false, code: 'PREVIOUS_HELPER_UNVERIFIED' };
             if (!result.changed && result.code !== 'NO_EXACT_HELPER_CALL') return result;
 
-            return { ...result, compileCurrent: (updated) => compiler(updated).artifact };
+            return {
+                ...result,
+                compileCurrent: (updated) =>
+                    compiler(updated, false, null, true, null, current, helperScope(updated, true)).artifact,
+            };
         },
         rememberDefault(block, nativeBlock) {
             if (

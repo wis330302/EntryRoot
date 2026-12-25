@@ -133,7 +133,7 @@
         );
     };
 
-    function signalPlan(project, choices, conf) {
+    function signalPlan(project, choices, conf, replay) {
         const records = [],
             selected = new Set(),
             control = new Set(),
@@ -173,7 +173,12 @@
                     if (!b || typeof b !== 'object') return;
                     if (Array.isArray(b)) return b.forEach(visit);
                     const c = choices.get(b.type);
-                    if (c?.capability === capability && b.params?.[c.modeIndex] === 'scaled') r.timed = true;
+                    if (
+                        c?.capability === capability &&
+                        b.params?.[c.modeIndex] === 'scaled' &&
+                        !replay?.alreadyOpen?.get(b.type)?.has(b.id)
+                    )
+                        r.timed = true;
                     if (b.type === 'message_cast' || b.type === 'message_cast_wait') {
                         const id = slot(b, 'VALUE');
                         if (id) r.sends.add(channel(id));
@@ -237,7 +242,7 @@
             }
         } while (changed);
         for (const r of records) {
-            const guarded = r.id && selected.has(r.id) && !r.control;
+            const guarded = r.id && selected.has(r.id) && (!r.control || replay?.receivers.has(r.key));
             if (guarded) receivers.add(r.key);
             if (r.timed && r.sync.size && !r.control) {
                 senders.add(r.key);
@@ -321,7 +326,7 @@
     function gateSignals(source, project, choices, api) {
         const conf = signalTime(choices);
         if (!conf) return;
-        const { receivers, waits, other, delays } = signalPlan(source, choices, conf);
+        const { receivers, waits, other, delays } = signalPlan(source, choices, conf, api.board?.signals);
         if (!receivers.size && !waits.size) return;
         const { emit, read, compare, num, contextIdentity, stableHex } = api;
         const c = { ...contextIdentity(conf, 'group-signals'), configuration: conf };
@@ -421,22 +426,24 @@
             ),
         );
         const tagged = (value) => (typeof value === 'string' ? /ertr[68]/.test(value) : !!value?.length);
+        const copies = new Map(),
+            receivers = new Set();
         if (
             !project.objects.some((o) => tagged(o.script)) &&
             !project.functions.some((f) => tagged(f.content))
         ) {
-            return shortLoop;
+            return { current: shortLoop, copies, receivers };
         }
         const aliases = new Map(project.functions.map((f) => [guardedId(f.id, stableHex), f.id]));
-        const copies = new Map();
         for (const f of project.functions) {
             if (aliases.has(f.id) && tagged(f.content)) copies.set(f.id, aliases.get(f.id));
         }
         project.functions = project.functions.filter((f) => !copies.has(f.id));
+        const savedGate = (b) => b?.type === 'wait_until_true' && signalTag.test(b.id) && b.id.endsWith(tag);
         const strip = (body) => {
             for (let i = body.length - 1; i >= 0; i--) {
                 const b = body[i];
-                if (b.type === 'wait_until_true' && signalTag.test(b.id) && b.id.endsWith(tag)) {
+                if (savedGate(b)) {
                     body.splice(i, 1);
                     removed = true;
                 } else {
@@ -453,11 +460,16 @@
             for (const item of models) {
                 if (!tagged(item[key]) && !copies.size) continue;
                 const scripts = parse(item[key] || []);
-                scripts.forEach(strip);
+                for (const t of scripts) {
+                    if (key === 'script' && t[0]?.type === 'when_message_cast' && savedGate(t[1])) {
+                        receivers.add(pairKey(item.id, t[0]));
+                    }
+                    strip(t);
+                }
                 saveCode(item, key, scripts);
             }
         }
-        return removed || shortLoop;
+        return { current: removed || shortLoop, copies, receivers };
     }
 
     const motionOps = new Set([
@@ -1176,8 +1188,9 @@
             if (api.board && !api.board.size) return;
             for (const t of threads) {
                 const event = t[0]?.type;
-                if (event === 'when_run_button_click') walk(objectId, t, false, false);
-                if (event === 'when_clone_start' || event === 'when_message_cast') {
+
+                if (api.board || event === 'when_run_button_click') walk(objectId, t, false, false);
+                else if (event === 'when_clone_start' || event === 'when_message_cast') {
                     walk(objectId, t, false, true, cloneLifetime(t));
                 }
             }
@@ -2775,6 +2788,9 @@
             },
             get connectSignals() {
                 return runtime?.connectSignals;
+            },
+            get installStored() {
+                return runtime?.installStored;
             },
         }),
     });

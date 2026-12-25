@@ -44,17 +44,19 @@
         };
     }
 
+    const installStored = () => globalThis[Symbol.for('entryroot.time-control-upgrade/1')]?.install();
     let resetSignals;
     function connectSignals(choices, stateValue) {
         // 흐름 선택이 연결될 때는 엔트리의 불러오기·저장 함수도 준비돼 있다.
         const motion = globalThis[Symbol.for('entryroot.time-motion/1')];
         if (signalTime(choices)) {
-            globalThis[Symbol.for('entryroot.time-control-upgrade/1')]?.install();
+            installStored();
             motion?.install();
         }
         if (resetSignals) return resetSignals();
         const Entry = globalThis.Entry,
             code = Entry?.Code?.prototype;
+        const compiler = globalThis[Symbol.for('entryroot.artifact-compiler/1')];
         const raise = code?.raiseEvent;
         if (typeof raise !== 'function' || !signalTime(choices)) return;
         let plan, conf, synchronize;
@@ -71,6 +73,7 @@
             if (
                 !result?.length ||
                 event === 'funcDef' ||
+                compiler?.isPlayingSaved?.() ||
                 !conf ||
                 !entity?.parent ||
                 !Entry.variableContainer?.messages_?.length
@@ -444,5 +447,5 @@
         };
     }
 
-    provider.attach({ live, connectSignals });
+    provider.attach({ live, connectSignals, installStored });
 })();
