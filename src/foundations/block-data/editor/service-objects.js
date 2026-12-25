@@ -589,7 +589,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-object
             const inline = onStart && sequences.startBody;
             const start = onStart ? inline || sequences.start : [];
             const matchesStart = inline
-                ? canonical(hostScriptShape(thread.toJSON().slice(1, 1 + start.length))) ===
+                ? canonical(hostScriptShape(jsonClone(thread.toJSON().slice(1, 1 + start.length)))) ===
                   canonical(hostScriptShape(inline))
                 : start.every((id, i) => blocks[i + 1]?.type === 'func_' + id);
             const presented = serviceStepsPresented(service);
