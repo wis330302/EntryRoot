@@ -15,7 +15,7 @@
     "https://playentry.org/*"
   ],
   "background": {
-    "service_worker": "foundation/bootstrap.js",
+    "service_worker": "foundation/worker-0.0.9.mjs",
     "type": "module"
   },
   "content_security_policy": {

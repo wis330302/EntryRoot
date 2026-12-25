@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { checkFiles } from '../scripts/check-files.mjs';
 
 const base = new URL('../dist/', import.meta.url);
 const read = (file) => readFileSync(new URL(file, base));
@@ -115,7 +116,13 @@ globalThis.fetch = async (url) => {
     assert.equal(asset.hostname, root.hostname);
     return new Response(read(asset.pathname.slice(1)));
 };
-await import(new URL('foundation/bootstrap.js', base));
+test('업데이트 때 이전 버전의 워커 경로를 재사용하면 빌드를 거부한다', () => {
+    const outdated = { ...manifest, version: manifest.version + '.1' };
+    assert.throws(() => checkFiles(new Map(), outdated, {}), /WORKER_VERSION/);
+});
+assert.equal(manifest.background.service_worker, `foundation/worker-${manifest.version}.mjs`);
+assert.equal(read(manifest.background.service_worker).toString().trim(), "import './bootstrap.js';");
+await import(new URL(manifest.background.service_worker, base));
 function connect(name, url, frameId, documentId, senderTab = tab) {
     const origin = new URL(url).origin;
     let receive,
