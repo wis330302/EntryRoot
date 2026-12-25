@@ -342,7 +342,11 @@ function trapTab(event) {
     if (event.key !== 'Tab') return;
     const scope = elements.removeDialog.open ? elements.removeDialog : document;
     const buttons = [...scope.querySelectorAll('button, input, select, summary, a[href]')].filter(
-        (button) => !button.matches(':disabled, [hidden]') && button.getClientRects().length,
+        (button) =>
+            button.tabIndex >= 0 &&
+            !button.matches(':disabled, [hidden]') &&
+            button.getClientRects().length &&
+            button.checkVisibility?.({ visibilityProperty: true }) !== false,
     );
     if (!buttons.length) return;
     const first = buttons[0];

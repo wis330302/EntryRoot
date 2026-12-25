@@ -10,7 +10,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
         pluginMenu,
         currentPresentationPlans,
         nativeAdapterDispatcherOwnedByPlans,
-        visibleFrameFunctionType,
+        internalFunctionModel,
         savedIdentityOwner,
         liveSavedForm,
         restorePluginFunctionFacade,
@@ -613,72 +613,6 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
         return true;
     };
 
-    const PRESENTED_FUNCTION_PREFIXES = Symbol.for('entryroot.presented-function-prefixes/1');
-    const DEFERRED_PALETTE_FUNCTIONS = Symbol.for('entryroot.deferred-palette-functions/1');
-    const expectedPresentedFunction = (blockType) => {
-        const prefixes = globalThis[PRESENTED_FUNCTION_PREFIXES];
-        if (!(prefixes instanceof Set) || !prefixes.size) return false;
-        const id = blockType.slice(5);
-        for (const prefix of prefixes) {
-            if (
-                id.startsWith(`ers0${prefix}`) ||
-                id.startsWith(`ers0g${prefix}`) ||
-                id.startsWith(`ers0d${prefix}`) ||
-                id.startsWith(`er_s0_${prefix}_`)
-            )
-                return true;
-        }
-        return false;
-    };
-
-    const deferredPalette = (menu, blockType) =>
-        !(menu?.__entryRootPendingPackages instanceof Map) && expectedPresentedFunction(blockType);
-    const restoreDeferredPaletteFunctions = () => {
-        const pending = globalThis[DEFERRED_PALETTE_FUNCTIONS];
-        if (!pending) return;
-        pending.timer = null;
-
-        if (
-            Date.now() < pending.deadline &&
-            [...document.querySelectorAll('[class*="modal_progress__"]')].some(
-                (element) => element.getClientRects().length,
-            )
-        ) {
-            pending.timer = setTimeout(restoreDeferredPaletteFunctions, 3000);
-            return;
-        }
-        const Entry = globalThis.Entry;
-        const register = Entry?.Func?.registerFunction?.__entryRootOriginalRegisterFunction;
-        const menu = Entry?.getMainWS?.()?.getBlockMenu?.();
-        let changed = false;
-        for (const func of [...pending.functions]) {
-            pending.functions.delete(func);
-            const id = String(func?.id || '');
-            if (
-                typeof register !== 'function' ||
-                Entry?.variableContainer?.functions_?.[id] !== func ||
-                func.blockMenuBlock ||
-                isPresentedPluginFunction(menu, `func_${id}`)
-            )
-                continue;
-            try {
-                Reflect.apply(register, Entry.Func, [func]);
-                changed = true;
-            } catch {}
-        }
-        if (changed && menu?.lastSelector === 'func' && typeof menu.align === 'function') menu.align();
-    };
-    const deferPaletteFunction = (func) => {
-        if (!globalThis[DEFERRED_PALETTE_FUNCTIONS]) {
-            globalThis[DEFERRED_PALETTE_FUNCTIONS] = { functions: new Set(), timer: null, deadline: 0 };
-        }
-        const pending = globalThis[DEFERRED_PALETTE_FUNCTIONS];
-        pending.functions.add(func);
-        if (pending.timer === null) {
-            pending.deadline = Date.now() + 120000;
-            pending.timer = setTimeout(restoreDeferredPaletteFunctions, 20000);
-        }
-    };
     const ensurePluginFunctionPaletteBoundary = () => {
         const Entry = globalThis.Entry;
         const current = Entry?.Func?.registerFunction;
@@ -692,28 +626,17 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
         if (current.__entryRootPluginPaletteBoundary !== true) {
             const guarded = function (func, ...args) {
                 const blockType = `func_${String(func?.id || '')}`;
-                if (visibleFrameFunctionType(blockType)) {
-                    func.blockMenuBlock = null;
+                const activeMenu = Entry?.getMainWS?.()?.getBlockMenu?.();
+                if (!internalFunctionModel(activeMenu, func))
+                    return Reflect.apply(current, this, [func, ...args]);
+                func.blockMenuBlock = null;
+                if (!pluginFunctionType.test(blockType)) return undefined;
+                if (!isPresentedPluginFunction(activeMenu, blockType)) {
+                    restoreNativeFunctionCategory(blockType);
                     return undefined;
                 }
-                const activeMenu = Entry?.getMainWS?.()?.getBlockMenu?.();
-                const presented =
-                    pluginFunctionType.test(blockType) && isPresentedPluginFunction(activeMenu, blockType);
-                if (pluginFunctionType.test(blockType) && !presented) {
-                    restoreNativeFunctionCategory(blockType);
-                    if (func && typeof func === 'object' && deferredPalette(activeMenu, blockType)) {
-                        func.blockMenuBlock = null;
-                        deferPaletteFunction(func);
-                        return undefined;
-                    }
-                }
-                if (!presented) return Reflect.apply(current, this, [func, ...args]);
                 const config = resolvePluginFunctionFacade(activeMenu, blockType);
-                if (config && !applyPluginFunctionFacade(blockType, config)) {
-                    return Reflect.apply(current, this, [func, ...args]);
-                }
-
-                func.blockMenuBlock = null;
+                if (config && !applyPluginFunctionFacade(blockType, config)) return undefined;
                 bindPluginFunctionCategory(blockType);
                 reconcilePluginFunctionEditEvents(activeMenu, blockType);
                 return undefined;
@@ -770,10 +693,9 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
             const blockType = String(block?.type || '');
             if (!functionByType.has(blockType) && !pluginFunctionType.test(blockType)) continue;
             const remove =
-                (pluginFunctionType.test(blockType) && isPresentedPluginFunction(menu, blockType)) ||
-                visibleFrameFunctionType(blockType) ||
                 !functionByType.has(blockType) ||
-                survivingNativeThreads.has(blockType);
+                survivingNativeThreads.has(blockType) ||
+                internalFunctionModel(menu, functionByType.get(blockType));
             if (remove && typeof block.destroy === 'function') {
                 block.destroy();
                 changed = true;
@@ -783,22 +705,20 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
         }
         for (const func of Object.values(functions)) {
             const blockType = `func_${String(func?.id || '')}`;
-            if (visibleFrameFunctionType(blockType)) {
+            if (internalFunctionModel(menu, func)) {
                 func.blockMenuBlock = null;
-            } else if (pluginFunctionType.test(blockType) && isPresentedPluginFunction(menu, blockType)) {
-                func.blockMenuBlock = null;
+                if (!pluginFunctionType.test(blockType)) continue;
+                if (!isPresentedPluginFunction(menu, blockType)) {
+                    restoreNativeFunctionCategory(blockType);
+                    continue;
+                }
                 const config = resolvePluginFunctionFacade(menu, blockType);
                 if (config && !applyPluginFunctionFacade(blockType, config)) return false;
                 if (!bindPluginFunctionCategory(blockType)) return false;
             } else {
-                if (pluginFunctionType.test(blockType) && !restoreNativeFunctionCategory(blockType))
-                    return false;
                 const thread = survivingNativeThreads.get(blockType);
                 if (thread) func.blockMenuBlock = thread;
-                else if (pluginFunctionType.test(blockType) && deferredPalette(menu, blockType)) {
-                    func.blockMenuBlock = null;
-                    deferPaletteFunction(func);
-                } else {
+                else {
                     Reflect.apply(originalRegister, Entry.Func, [func]);
                     changed = true;
                 }
@@ -813,15 +733,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
             }
         }
         const ownershipInvalid = [...functionByType].some(([blockType, func]) => {
-            const presented =
-                pluginFunctionType.test(blockType) && isPresentedPluginFunction(menu, blockType);
-
-            const hidden =
-                presented ||
-                visibleFrameFunctionType(blockType) ||
-                (pluginFunctionType.test(blockType) &&
-                    !counts.get(blockType) &&
-                    deferredPalette(menu, blockType));
+            const hidden = internalFunctionModel(menu, func);
             return (
                 (counts.get(blockType) || 0) !== (hidden ? 0 : 1) || Boolean(func.blockMenuBlock) === hidden
             );
@@ -841,7 +753,6 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
         bindPluginFunctionCategory,
         isPresentedPluginFunction,
         restoreNativeFunctionCategory,
-        PRESENTED_FUNCTION_PREFIXES,
         ensurePluginFunctionPaletteBoundary,
     };
 });

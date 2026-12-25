@@ -815,6 +815,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('plan-validatio
         nativeSemanticPattern,
         serviceObjectIdPattern,
         serviceMessageIdPattern,
+        sharedStateIdPattern,
+        stateIdPattern,
         validatePlan,
     };
 });

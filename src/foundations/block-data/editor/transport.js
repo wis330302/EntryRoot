@@ -14,10 +14,30 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
     };
     async function dispatch(request) {
         const { artifactCompilerOwner, JSON, exactKeys, capture, snapshot, bind } = open();
+
+        const presentStoredModels = () => {
+            if (active || !globalThis.Entry?.variableContainer) return true;
+            const editor = bind(request, enqueue);
+            if (!editor.hasGeneratedModels()) return true;
+            const menu = editor.pluginMenu();
+            if (
+                !menu ||
+                !editor.ensurePluginModelPresentationBoundary() ||
+                !editor.ensurePluginFunctionPaletteBoundary()
+            )
+                return false;
+            editor.reconcileInternalPresentation(menu, []);
+            return true;
+        };
+        const watchStoredModels = () => {
+            if (!active) artifactCompilerOwner?.setAfterProjectLoad?.(presentStoredModels);
+            return presentStoredModels();
+        };
         if (request?.kind === 'PREPARE_EMPTY_PRESENTATION' && exactKeys(request, ['kind'])) {
             if (!active && (await artifactCompilerOwner?.reconcileMaterialized?.()) === null) {
                 return { status: 'NOT_READY', code: 'ENTRY_CONTRACT_MISMATCH' };
             }
+            if (!watchStoredModels()) return { status: 'NOT_READY', code: 'PRESENT_MODEL_BOUNDARY_MISMATCH' };
             return { status: 'READY', active };
         }
         for (let round = 0; round < 5 && artifactCompilerOwner?.finishBoardRedraw?.() === true; round += 1) {
@@ -108,13 +128,9 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
                 Array.isArray(request.archives) &&
                 !request.archives.length
             ) {
-                const captured = capture('presentation');
-                if (
-                    captured.status === 'CAPTURED' &&
-                    captured.projectIdentity.functions.every(([id]) => !/^(ers0|er_s0_)/.test(id))
-                ) {
-                    return { status: 'SUCCESS', categories: [] };
-                }
+                return watchStoredModels()
+                    ? { status: 'SUCCESS', categories: [] }
+                    : { status: 'NOT_READY', code: 'PRESENT_MODEL_BOUNDARY_MISMATCH' };
             }
             active = true;
             const token = owner?.key === request.cacheKey ? owner : { key: request.cacheKey };

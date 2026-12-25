@@ -32,7 +32,8 @@ export const MAIN_WORLD_SCRIPTS = Object.freeze(
         ['foundation', 'foundations/block-data/owner-outline.js'],
 
         ['projection', 'foundations/block-data/service-inline.js'],
-        ['projection', 'foundations/block-data/saved-identity.js'],
+        ['projection', 'foundations/block-data/call-profile.js'],
+        ['foundation', 'foundations/block-data/saved-identity.js'],
         ['projection', 'foundations/block-data/function-labels.js'],
         ['foundation', 'foundations/block-data/reference-integrity.js'],
         ['foundation', 'foundations/block-data/state-invariants.js'],

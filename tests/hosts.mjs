@@ -320,7 +320,7 @@ export async function verifySelection(read) {
             assert.equal(name, 'palette-actions');
             normalize = factory({
                 modelId: o => o.id, pluginMenu: () => null, asElement: v => v,
-                internalServiceObject: (_, o) => o === internal,
+                hiddenObject: (_, o) => o === internal,
             }).normalizePresentedObjectSelection;
         },
     };

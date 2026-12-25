@@ -12,7 +12,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('palette-action
         internalFunctionModel,
         internalStateModel,
         internalMessageModel,
-        internalServiceObject,
+        hiddenObject,
         detachModelRow,
         serviceThreadPresentationIsInternal,
         restoreReleasedServiceThreadView,
@@ -334,7 +334,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('palette-action
         const selected = [Entry?.playground?.object, Entry?.container?.selectedObject].filter(Boolean);
         if (!selected.length) return false;
         const liveById = new Map(current.map((object) => [modelId(object), object]));
-        const visible = (object) => object && !internalServiceObject(menu, object);
+        const visible = (object) => object && !hiddenObject(menu, object);
         const active = selected.map((object) => liveById.get(modelId(object))).filter(visible);
         if (active.length === selected.length) return false;
 
@@ -471,7 +471,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('palette-action
             }
         }
         for (const object of Entry.container.getAllObjects?.() || []) {
-            if (internalServiceObject(menu, object)) asElement(object.view_)?.remove?.();
+            if (hiddenObject(menu, object)) asElement(object.view_)?.remove?.();
             for (const thread of object.script?.getThreads?.() || []) {
                 if (serviceThreadPresentationIsInternal(thread) && thread.view) {
                     destroyInternalServiceThreadView(thread);

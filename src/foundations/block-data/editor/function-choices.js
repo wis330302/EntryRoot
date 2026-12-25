@@ -587,6 +587,13 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-choic
     const applyPluginFunctionFacade = (blockType, config) => {
         const schema = globalThis.Entry?.block?.[blockType];
         if (!schema || !config) return false;
+        if (config.storedWorker) {
+            if (schema.__entryRootNativeFacade) restorePluginFunctionFacade(blockType);
+
+            if (typeof schema.template === 'string')
+                schema.template = schema.template.replace(/%1(?!\d)/g, '');
+            return true;
+        }
         if (!schema.__entryRootNativeFacade) {
             const backup = Object.fromEntries(
                 facadeFields.map((field) => [field, { own: has(schema, field), value: schema[field] }]),
@@ -742,6 +749,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-choic
         schema.isFor = [`category_${config.category}`];
         return true;
     };
+    const storedWorker = Object.freeze({ storedWorker: true });
     const resolvePluginFunctionFacade = (menu, blockType) => {
         const facades = menu?.__entryRootFacadeByBlockType;
         if (!String(blockType).startsWith('func_')) return facades?.get?.(blockType) ?? null;
@@ -774,6 +782,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-choic
                     inputDefaults: [undefined, ...(config.inputDefaults || [])],
                 };
             }
+            return facades?.get?.(blockType) ?? storedWorker;
         }
         const direct = facades?.get?.(blockType);
         if (direct) return direct;

@@ -2,8 +2,11 @@
 
 globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('project-ownership', (bindings, link) => {
     const { nativeAdapterDispatcherIdPattern, pluginFunctionType } = bindings;
-    let saveTextSourceHash,
-        isPresentedPluginFunction,
+    let serviceObjectIdPattern,
+        serviceMessageIdPattern,
+        sharedStateIdPattern,
+        stateIdPattern,
+        saveTextSourceHash,
         logicalCadenceInternalFunctionModel,
         serviceMessageIds,
         hostMessageBelongsTo,
@@ -15,8 +18,11 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('project-owners
         serviceObjectMatches;
     link((ports) => {
         ({
+            serviceObjectIdPattern,
+            serviceMessageIdPattern,
+            sharedStateIdPattern,
+            stateIdPattern,
             saveTextSourceHash,
-            isPresentedPluginFunction,
             logicalCadenceInternalFunctionModel,
             serviceMessageIds,
             hostMessageBelongsTo,
@@ -53,18 +59,16 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('project-owners
 
     const savedIdentityOwner = () => globalThis[Symbol.for('entryroot.block-data.saved-identity/1')];
     let liveSavedFormCache;
+    const storedInfo = () => {
+        try {
+            const data = globalThis.Entry?.variableContainer?.getList?.('erinfo')?.array_?.[0]?.data;
+            if (typeof data === 'string' && /^\{"v":[123][,}]/.test(data)) return data;
+        } catch {}
+        return null;
+    };
     const liveSavedFormInfo = () => {
         if (liveSavedFormCache !== undefined) return liveSavedFormCache;
-        const owner = savedIdentityOwner();
-        let data = null;
-        if (owner?.editorSavedForm?.()) {
-            try {
-                data =
-                    globalThis.Entry?.variableContainer?.getList?.(owner.INFO_LIST)?.array_?.[0]?.data ??
-                    null;
-            } catch {}
-        }
-        liveSavedFormCache = typeof data === 'string' && /^\{"v":[23][,}]/.test(data) ? data : null;
+        liveSavedFormCache = savedIdentityOwner()?.editorSavedForm?.() ? storedInfo() : null;
         Promise.resolve().then(() => {
             liveSavedFormCache = undefined;
         });
@@ -89,16 +93,21 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('project-owners
     const SAVED_FORM_LISTS = new Set(['erstate', 'erinfo', 'erret']);
 
     const SAVED_FORM_FUNCTION = /^er[ei][0-9a-z]{3,}$/;
+
     const savedFormInternalFunction = (id) =>
-        liveSavedForm() && (SAVED_FORM_FUNCTION.test(id) || savedFormCallTargets().has(id));
+        (SAVED_FORM_FUNCTION.test(id) && storedInfo() !== null) ||
+        (liveSavedForm() && savedFormCallTargets().has(id));
+    const specializedWorker = /^ers0g[0-9a-f]{48}[0-9a-z]{4}o[0-9]+$/;
+    const boundState = /^ers0r[0-9a-f]{48}[0-9a-z]{4}$/;
     const internalFunctionModel = (menu, value) => {
         const id = modelId(value);
         const blockType = `func_${id}`;
         const flowOwner = globalThis[Symbol.for('entryroot.flow-choices/1')];
         return (
+            pluginFunctionType.test(blockType) ||
+            specializedWorker.test(id) ||
             savedFormInternalFunction(id) ||
             visibleFrameFunctionType(blockType) ||
-            (pluginFunctionType.test(blockType) && isPresentedPluginFunction(menu, blockType)) ||
             nativeAdapterDispatcherOwnedByPlans(menu, id) ||
             logicalCadenceInternalFunctionModel(menu, value) ||
             flowOwner?.isInternalFunction?.(id) === true
@@ -185,7 +194,9 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('project-owners
         if (menu?.__entryRootPendingInternalStateModels?.has(value) === true) return true;
         const id = modelId(value);
         if (!id) return false;
-        if (SAVED_FORM_LISTS.has(id) && liveSavedForm()) return true;
+        if (sharedStateIdPattern.test(id) || stateIdPattern.test(id) || boundState.test(id)) return true;
+        if (SAVED_FORM_LISTS.has(id) && storedInfo() !== null) return true;
+        if (value?.object_ && id === 'erh' + value.object_ && storedInfo() !== null) return true;
         const flowOwner = globalThis[Symbol.for('entryroot.flow-choices/1')];
         if (flowOwner?.isInternalState?.(id) === true) return true;
         const current = plans || currentPresentationPlans(menu);
@@ -260,6 +271,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('project-owners
     };
     const internalMessageModel = (menu, value) => {
         const id = modelId(value);
+        if (serviceMessageIdPattern.test(id)) return true;
         return Boolean(
             id &&
             currentPresentationPlans(menu).some(
@@ -289,6 +301,23 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('project-owners
                             )),
                 ),
         );
+    const hiddenObject = (menu, value, plans) =>
+        serviceObjectIdPattern.test(modelId(value)) || internalServiceObject(menu, value, plans);
+    const hasGeneratedModels = () => {
+        const entry = globalThis.Entry;
+        const container = entry?.variableContainer;
+        if (!container) return false;
+        const menu = pluginMenu();
+        const plans = currentPresentationPlans(menu);
+        return (
+            Object.values(container.functions_ || {}).some((item) => internalFunctionModel(menu, item)) ||
+            (entry.container?.getAllObjects?.() || []).some((item) => hiddenObject(menu, item, plans)) ||
+            (container.messages_ || []).some((item) => internalMessageModel(menu, item)) ||
+            [container.lists_, container.variables_, entry.DataTable?.tables].some((items) =>
+                items?.some((item) => internalStateModel(menu, item, plans)),
+            )
+        );
+    };
     const internalServiceThreadKey = (thread) =>
         typeof thread?.__entryRootInternalServiceThread === 'string'
             ? thread.__entryRootInternalServiceThread
@@ -324,6 +353,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('project-owners
         stateLookup,
         internalMessageModel,
         internalServiceObject,
+        hiddenObject,
+        hasGeneratedModels,
         internalServiceThreadKey,
         markInternalServiceThread,
         markedServiceThreadIsActive,

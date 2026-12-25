@@ -28,7 +28,6 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
         ensureCallInputBoundary,
         projectExistingPluginFunctionViews,
         bindPluginFunctionCategory,
-        PRESENTED_FUNCTION_PREFIXES,
         ensurePluginFunctionPaletteBoundary,
         samePresentationIdentity,
         capture,
@@ -948,11 +947,6 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
         }
         menu.__entryRootInputBindingRules = inputBindingRules;
 
-        globalThis[PRESENTED_FUNCTION_PREFIXES] = new Set(
-            [...presentedPackages, ...presentedArchives].map((item) =>
-                item.plan.package.admittedDigest.slice(0, 24),
-            ),
-        );
         warmObjectMetricsOnce();
         scheduleSaveTextWarmup();
 
@@ -967,6 +961,10 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
         const healOpenProject = (preferredId, isCurrent = initialLoad) => {
             if (!isCurrent() || globalThis.Entry?.playground?.blockMenu !== menu) return;
             normalizePresentedObjectSelection(preferredId);
+            if (isCurrent !== initialLoad) {
+                ensurePluginFunctionPaletteBoundary();
+                reconcileInternalPresentation(menu, currentPresentationPlans(menu));
+            }
             void schedule(async () => {
                 if (!isCurrent() || liveSavedForm() || globalThis.Entry?.playground?.blockMenu !== menu)
                     return;

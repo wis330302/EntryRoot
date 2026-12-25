@@ -20,7 +20,9 @@ test('한 확장에서 공통 블록 도구와 일반 모드 전용 스크립트
         (name.startsWith('foundations/') && !name.startsWith('foundations/block-data/'))));
     const { main, isolated } = modeScripts('normal');
     assert.ok(lite.main.includes('foundations/block-data/visible-frame.js'));
-    for (const name of ['service-inline', 'saved-identity', 'function-labels', 'state-list-order']) {
+    assert.ok(lite.main.includes('foundations/block-data/saved-identity.js'));
+    assert.ok(!main.some(file => /\/(run-model|saved-run)\.js$/.test(file)));
+    for (const name of ['service-inline', 'call-profile', 'function-labels', 'state-list-order']) {
         const file = 'foundations/block-data/' + name + '.js';
         assert.ok(!common.includes(file) && !lite.main.includes(file) && main.includes(file), file);
     }

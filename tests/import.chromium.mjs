@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 
-const extension = path.resolve('dist');
+const extension = path.resolve(process.argv[2] || 'dist');
 const sample = path.resolve('examples/editor-tab.erp');
 const pagePlugin = {
     format: 'entryroot.code-plugin', formatVersion: '1',
@@ -105,6 +105,16 @@ try {
     const initial = await projectState();
     await open();
     await checkFallback('#close', '×');
+    await panel.locator('#close').focus();
+    const tabOrder = ['#close', '#choose-files', '[data-mode="normal"]', '[data-mode="lite"]', '#creator > summary'];
+    for (const [key, order] of [['Tab', [...tabOrder.slice(1), tabOrder[0]]],
+        ['Shift+Tab', [...tabOrder.slice(1).reverse(), tabOrder[0]]]]) {
+        for (const selector of order) {
+            await page.keyboard.press(key);
+            assert.equal(await panel.locator(selector).evaluate(item => document.activeElement === item),
+                true, `DIALOG_TAB_ESCAPED_SURFACE:${key}:${selector}`);
+        }
+    }
     assert.equal(await panel.locator('#inventory li').count(), 0);
     await panel.locator('#close').click();
     await page.locator('#entryroot-plugin-manager-surface iframe').waitFor({ state: 'hidden' });

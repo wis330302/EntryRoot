@@ -153,8 +153,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
         const Entry = globalThis.Entry;
         const reserved = new Set();
         let suffix = 0;
-        return () => {
-            const base = Entry.generateHash();
+        return (prefix = '') => {
+            const base = prefix + Entry.generateHash();
             let id = base;
             while (!id || reserved.has(id) || code?.findById?.(id)) id = base + (++suffix).toString(36);
             reserved.add(id);

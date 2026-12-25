@@ -11,7 +11,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('model-views', 
         internalStateModel,
         stateLookup,
         internalMessageModel,
-        internalServiceObject,
+        hiddenObject,
+        savedFormCallTargets,
         markInternalServiceThread,
         markedServiceThreadIsActive,
     } = bindings;
@@ -161,12 +162,26 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('model-views', 
         const blocks = thread.getBlocks?.() || [];
         return canonical(blocks.map((block) => block.id)) === pending.blockIds;
     };
+    const storedCloneThread = ([event, ...body]) => {
+        if (event?.type !== 'when_clone_start' || !body.length) return false;
+        const owner = /^ersc([0-9a-f]{24})_/.exec(event.id)?.[1];
+        const calls = globalThis[Symbol.for('entryroot.stored-choices/1')]?.cloneCalls;
+        return body.every((block) => {
+            if (!block?.type?.startsWith('func_')) return false;
+            const id = block.type.slice(5);
+            const target = /^er[ei]/.test(id) ? savedFormCallTargets().get(id)?.id : id;
+            const parts = /^ers0g?([0-9a-f]{24})[0-9a-f]{24}([0-9a-z]{4})$/.exec(target);
+            if (!parts) return false;
+            if (owner) return owner === parts[1];
+            return body.length === 1 && calls?.[parts[1]] === parts[2];
+        });
+    };
     const serviceThreadPresentationIsInternal = (thread) => {
         const menu = pluginMenu();
         const objectId = String(thread?._code?.object?.id || '');
         if (!menu || !objectId) return false;
         if (markedServiceThreadIsActive(menu, thread)) return true;
-        if (internalServiceObject(menu, thread?._code?.object)) return true;
+        if (hiddenObject(menu, thread?._code?.object)) return true;
         if (pendingServiceThreadPresentationIsInternal(thread)) return true;
         const blocks = thread.getBlocks?.() || [];
 
@@ -175,6 +190,12 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('model-views', 
             (blocks[0]?.type !== 'when_message_cast' && blocks[0]?.type !== 'when_clone_start')
         )
             return false;
+        if (storedCloneThread(blocks)) return true;
+        if (
+            blocks[0].type === 'when_message_cast' &&
+            internalMessageModel(menu, { id: blocks[0].params?.[1] })
+        )
+            return true;
         const matches = [];
         for (const service of currentPresentationServiceSpecs(menu)) {
             const kind = presentationServiceThreadKind(thread, service);
@@ -221,6 +242,48 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('model-views', 
         thread.destroyView();
         return true;
     };
+    const ensureTablePresentation = (tables) => {
+        const view = tables?.dataAnalytics;
+        if (!view || view.show?.__entryRootModelPresentationBoundary) return true;
+        const show = view.show;
+        const remove = tables.removeTable;
+        if (
+            typeof show !== 'function' ||
+            !view.listeners?.('removeTable')?.includes(remove) ||
+            typeof view.removeListener !== 'function' ||
+            typeof view.on !== 'function'
+        )
+            return false;
+        let displayed = null;
+        const wrapped = function (data, ...args) {
+            displayed = null;
+            if (!Array.isArray(data?.list)) return Reflect.apply(show, this, [data, ...args]);
+            const menu = pluginMenu();
+            const plans = currentPresentationPlans(menu);
+            const list = data.list.filter((table) => !internalStateModel(menu, table, plans));
+            if (list.length === data.list.length) return Reflect.apply(show, this, [data, ...args]);
+            displayed = list.map((table) => table.id);
+            const selectedIndex = Math.max(0, list.indexOf(data.list[data.selectedIndex]));
+            return Reflect.apply(show, this, [{ ...data, list, selectedIndex }, ...args]);
+        };
+        Object.defineProperties(wrapped, {
+            __entryRootModelPresentationBoundary: { value: true },
+            __entryRootOriginal: { value: show },
+        });
+
+        view.removeListener('removeTable', remove);
+        view.on('removeTable', (index) => {
+            if (!displayed) return remove(index);
+            const id = displayed[index];
+            if (!id) return;
+            const actual = tables.tables.findIndex((table) => table.id === id);
+            if (actual < 0 || internalStateModel(pluginMenu(), tables.tables[actual])) return;
+            displayed.splice(index, 1);
+            return remove(actual);
+        });
+        view.show = wrapped;
+        return true;
+    };
     const ensurePluginModelPresentationBoundary = () => {
         const Entry = globalThis.Entry;
         const container = Entry?.variableContainer;
@@ -264,6 +327,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('model-views', 
             return false;
         }
         delete document.documentElement.dataset.entryrootModelBoundaryMissing;
+        if (!ensureTablePresentation(Entry.DataTable)) return false;
 
         const wrapContainerMethod = (name, predicate) => {
             const current = container[name];
@@ -341,7 +405,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('model-views', 
         const currentObjectView = objectPrototype.generateView;
         if (currentObjectView.__entryRootModelPresentationBoundary !== true) {
             const wrappedObjectView = function (...args) {
-                if (internalServiceObject(pluginMenu(), this)) return this.view_;
+                if (hiddenObject(pluginMenu(), this)) return this.view_;
                 return Reflect.apply(currentObjectView, this, args);
             };
             Object.defineProperties(wrappedObjectView, {
@@ -355,7 +419,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('model-views', 
         if (currentSortable.__entryRootModelPresentationBoundary !== true) {
             const wrappedSortable = function (objects) {
                 const source = objects || this.currentObjects_ || [];
-                const projected = source.filter((item) => !internalServiceObject(pluginMenu(), item));
+                const projected = source.filter((item) => !hiddenObject(pluginMenu(), item));
                 return Reflect.apply(currentSortable, this, [projected]);
             };
             Object.defineProperties(wrappedSortable, {
@@ -371,7 +435,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('model-views', 
                 const current = this.getCurrentObjects?.() || [];
                 const menu = pluginMenu();
                 const plans = currentPresentationPlans(menu);
-                const visible = current.filter((item) => !internalServiceObject(menu, item, plans));
+                const visible = current.filter((item) => !hiddenObject(menu, item, plans));
                 if (visible.length === current.length || !visible[end] || !visible[start]) {
                     return Reflect.apply(currentMove, this, [end, start, ...rest]);
                 }
@@ -398,6 +462,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('model-views', 
                 const lookup = ['variables', 'lists'].includes(args[0]) ? stateLookup(container) : null;
                 return result.filter((item) => {
                     const id = String(item?.[1] || '');
+                    if (args[0] === 'messages') return !internalMessageModel(menu, { id });
+                    if (args[0] === 'tables') return !internalStateModel(menu, { id }, plans);
                     if (['variables', 'lists'].includes(args[0])) {
                         const resource = (lookup ? lookup.variables.get(id) : container.getVariable?.(id)) ||
                             (lookup ? lookup.lists.get(id) : container.getList?.(id)) || { id_: id };
@@ -405,7 +471,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('model-views', 
                     }
                     const objectId = id.replace(/^object-/, '');
                     const object = objectContainer.getObject?.(objectId);
-                    return !object || !internalServiceObject(menu, object, plans);
+                    return !object || !hiddenObject(menu, object, plans);
                 });
             };
             Object.defineProperties(wrappedDropdown, {

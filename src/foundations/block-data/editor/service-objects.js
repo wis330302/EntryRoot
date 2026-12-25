@@ -423,9 +423,11 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-object
                   y: anchor.y,
               }
             : { x: 50, y: 30 };
+
+        const clonePrefix = 'ersc' + plan.package.admittedDigest.slice(0, 24) + '_';
         const callThread = (eventType, params, functionIds) => [
             {
-                id: nextId(),
+                id: nextId(eventType === 'when_clone_start' ? clonePrefix : ''),
                 type: eventType,
                 params,
                 statements: [],

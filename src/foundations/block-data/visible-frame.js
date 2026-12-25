@@ -444,8 +444,25 @@
         if (
             !globalThis[identityKey] &&
             typeof entry.variableContainer.getList?.('erinfo')?.array_?.[0]?.data === 'string'
-        )
+        ) {
+            const fn = entry.variableContainer.functions_[FUNCTION_ID];
+            const objects = (entry.container?.getAllObjects?.() || []).filter(
+                (item) => item?.objectType === 'textBox' && item.id === PREFIX + sceneIdOf(item),
+            );
+            remember({
+                functions: [
+                    {
+                        id: fn.id,
+                        type: fn.type,
+                        useLocalVariables: fn.useLocalVariables,
+                        localVariables: fn.localVariables,
+                        content: fn.content?.stringify?.(),
+                    },
+                ],
+                objects: objects.map((item) => item.toJSON?.() || item),
+            });
             return false;
+        }
         return (
             entry.container
                 ?.getAllObjects?.()
@@ -459,10 +476,7 @@
     };
     const remember = (project) => {
         owned.drawers.clear();
-        if (keepSaved(project)) {
-            owned.fn = false;
-            return;
-        }
+
         const fn = project?.functions?.find?.((item) => item?.id === FUNCTION_ID);
         owned.fn = isFrameFunction(fn);
         if (fn && !owned.fn) return;
