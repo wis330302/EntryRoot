@@ -303,12 +303,23 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('project-owners
         );
     const hiddenObject = (menu, value, plans) =>
         serviceObjectIdPattern.test(modelId(value)) || internalServiceObject(menu, value, plans);
-    const hasGeneratedModels = () => {
+    const hasGeneratedModels = (source) => {
         const entry = globalThis.Entry;
         const container = entry?.variableContainer;
         if (!container) return false;
         const menu = pluginMenu();
         const plans = currentPresentationPlans(menu);
+        if (source) {
+            const contains = (items, test) =>
+                Array.isArray(items) && items.some((item) => test(menu, item, plans));
+            return (
+                contains(source.functions, internalFunctionModel) ||
+                contains(source.objects, hiddenObject) ||
+                contains(source.messages, internalMessageModel) ||
+                contains(source.variables, internalStateModel) ||
+                contains(source.tables, internalStateModel)
+            );
+        }
         return (
             Object.values(container.functions_ || {}).some((item) => internalFunctionModel(menu, item)) ||
             (entry.container?.getAllObjects?.() || []).some((item) => hiddenObject(menu, item, plans)) ||

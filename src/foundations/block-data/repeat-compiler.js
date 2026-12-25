@@ -58,9 +58,18 @@
         ['direction_absolute', 'd'],
     ]);
     const loops = new Set(['repeat_basic', 'repeat_inf', 'repeat_while_true']);
-    const storedChoice = (nativeBlock) => {
+    const storedChoice = (nativeBlock, project) => {
         if (!scale?.nativeBlocks.includes(nativeBlock)) return null;
-        const { ownerKey, scaleModel, scaleIndex } = scale;
+        let source = scale;
+        if (!runtime?.installStored && Array.isArray(project?.variables)) {
+            const catalog = [scale, ...(scale.previous || [])];
+            const matches = project.variables
+                .map((item) => catalog.find((c) => c.scaleModel.id === item?.id))
+                .filter(Boolean);
+            if (matches.length > 1) return null;
+            source = matches[0] || scale;
+        }
+        const { ownerKey, scaleModel, scaleIndex } = source;
         return {
             ...scale.forms?.[nativeBlock],
             ownerKey,

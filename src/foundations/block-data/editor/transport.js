@@ -12,6 +12,17 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
         );
         return result;
     };
+    const attachStored = (editor) => {
+        if (!editor.pluginMenu() || !editor.ensurePluginModelPresentationBoundary()) return false;
+        editor.ensurePluginFunctionReferenceBoundary();
+        editor.ensurePluginFunctionEditBoundary();
+        return editor.ensurePluginFunctionPaletteBoundary();
+    };
+    globalThis[Symbol.for('entryroot.artifact-compiler/1')]?.setBeforeProjectLoad?.((project) => {
+        if (active || !project || !globalThis.Entry?.variableContainer) return;
+        const editor = open().bind({}, enqueue);
+        if (editor.hasGeneratedModels(project)) attachStored(editor);
+    });
     async function dispatch(request) {
         const { artifactCompilerOwner, JSON, exactKeys, capture, snapshot, bind } = open();
 
@@ -20,13 +31,13 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
             const editor = bind(request, enqueue);
             if (!editor.hasGeneratedModels()) return true;
             const menu = editor.pluginMenu();
-            if (
-                !menu ||
-                !editor.ensurePluginModelPresentationBoundary() ||
-                !editor.ensurePluginFunctionPaletteBoundary()
-            )
-                return false;
+            const late =
+                globalThis.Entry.Block?.prototype.createView?.__entryRootModelPresentationBoundary !== true;
+            if (!attachStored(editor)) return false;
             editor.reconcileInternalPresentation(menu, []);
+            editor.reconcilePluginFunctionEditEvents(menu);
+            if (late)
+                editor.projectExistingPluginFunctionViews(globalThis.Entry.container.getAllObjects?.() || []);
             return true;
         };
         const watchStoredModels = () => {

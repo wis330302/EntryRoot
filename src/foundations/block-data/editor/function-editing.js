@@ -355,7 +355,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
                 const functionId = String(args[0] || '').replace(/^func_/, '');
                 if (
                     normalized === commandType &&
-                    resolvePluginFunctionFacade(pluginMenu(), `func_${functionId}`)
+                    (internalFunctionModel(pluginMenu(), { id: functionId }) ||
+                        resolvePluginFunctionFacade(pluginMenu(), `func_${functionId}`))
                 ) {
                     return { value: undefined, isPass() {} };
                 }

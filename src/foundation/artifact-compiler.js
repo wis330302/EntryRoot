@@ -43,6 +43,7 @@
     };
 
     let loadPassDepth = 0;
+    let beforeProjectLoad = null;
     let afterProjectLoad = null;
     let loadRevision = 0;
 
@@ -1465,6 +1466,11 @@
                 reinstallRefused = null;
             }
             const revision = loadPassDepth ? 0 : ++loadRevision;
+            if (revision && beforeProjectLoad) {
+                try {
+                    beforeProjectLoad(input);
+                } catch {}
+            }
             const preferredId = typeof input?.interface?.object === 'string' ? input.interface.object : null;
             const finish = (result) =>
                 revision && afterProjectLoad ? notifyLoaded(Entry, revision, preferredId, result) : result;
@@ -1594,6 +1600,9 @@
             verbatimEntry = null;
         },
 
+        setBeforeProjectLoad(listener) {
+            beforeProjectLoad = typeof listener === 'function' ? listener : null;
+        },
         setAfterProjectLoad(listener) {
             afterProjectLoad = typeof listener === 'function' ? listener : null;
         },

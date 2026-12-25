@@ -3200,16 +3200,16 @@
             customType: scaleType(item),
             modeIndex: globalThis.Entry?.block?.[item.nativeBlock]?.params?.length,
         });
-    const storedConfiguration = (native) => {
+    const storedConfiguration = (native, project) => {
         const frame = catalog?.frames?.find((c) => c.nativeBlock === native);
         if (frame && validFrameConfiguration(frame)) return frameConfigurationFor(frame);
-        const item = repeatProvider?.storedChoice?.(native);
+        const item = repeatProvider?.storedChoice?.(native, project);
         return item ? scaleConfigurationFor(item) : null;
     };
-    const savedChoice = (type) => {
+    const savedChoice = (type, project) => {
         if (retained.has(type)) return retained.get(type);
         const native = LEGACY_FLOW_TYPE.exec(type)?.[1];
-        const configuration = native && storedConfiguration(native);
+        const configuration = native && storedConfiguration(native, project);
         return configuration?.customType === type ? configuration : null;
     };
     const usable = (project, choice) => {
@@ -3243,7 +3243,7 @@
         ];
         for (const native of candidates) {
             if (claimed.has(native)) continue;
-            const item = storedConfiguration(native);
+            const item = storedConfiguration(native, project);
             if (
                 !item ||
                 !validChoice(item) ||
@@ -3271,7 +3271,7 @@
         const table = new Map();
         for (const node of pending) {
             if (table.has(node.type)) continue;
-            const choice = savedChoice(node.type);
+            const choice = savedChoice(node.type, project);
             if (choice && acceptsStored(node, choice) && usable(project, choice))
                 table.set(node.type, choice);
         }
