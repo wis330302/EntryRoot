@@ -8,6 +8,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-signal
         serviceMessageIdPattern,
         nativeAdapterSuffix,
         functionModelIsStored,
+        contractsForPlan,
+        lowerPlan,
     } = bindings;
 
     const localizedServiceLabel = (labels) => {
@@ -277,6 +279,52 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-signal
             ? targets.map((item) => item.id)
             : [functionId];
     };
+
+    const directServiceStart = (plan, ids, callers) => {
+        const id = plan.projectService.startFunction;
+        if (!id || ids.filter((item) => item === id).length !== 1) return null;
+        const model = plan.functions.find((item) => item.id === id);
+        if (
+            !model ||
+            model.binding !== 'package' ||
+            model.type !== 'normal' ||
+            model.visibility !== 'private' ||
+            model.inputs.length ||
+            model.locals.length ||
+            !model.body.length ||
+            functionModelIsStored(plan, model) ||
+            callers().has(model.sourceId) ||
+            plan.nativeAdapters?.some((item) => item.function === id)
+        )
+            return null;
+
+        const allowed = new Set([
+            '_if',
+            'boolean_basic_operator',
+            'value_of_index_from_list',
+            'change_value_list_index',
+            'get_variable',
+            'set_variable',
+            'text',
+            'number',
+        ]);
+        const simple = (node) =>
+            !node ||
+            typeof node !== 'object' ||
+            ((!node.kind || ['block', 'literal', 'choice', 'state'].includes(node.kind)) &&
+                (!node.type || allowed.has(node.type)) &&
+                Object.values(node).every(simple));
+        if (!simple(model.body)) return null;
+        const contracts = contractsForPlan({
+            functions: [model],
+            nativeAdapters: [],
+            usedBlockTypes: plan.usedBlockTypes.filter((type) => allowed.has(type)),
+        });
+        const [lowered] = lowerPlan(plan, contracts, null, (item) => item === model);
+        if (!lowered || lowered.pendingMenus.length) return null;
+        const body = JSON.parse(lowered.model.content)[0][0].statements[0];
+        return simple(body) ? body : null;
+    };
     const serviceFunctionSequenceCache = new WeakMap();
     const serviceFunctionSequences = (plan) => {
         const service = plan.projectService;
@@ -317,13 +365,15 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-signal
             }
             return callerMap;
         };
+        const startBody = directServiceStart(plan, functionIds, callers);
         const sequences = {
             step: serviceFunctionSequence(plan, service.stepFunction, callers),
             sample: serviceFunctionSequence(plan, service.sampleFunction, callers),
             apply: serviceFunctionSequence(plan, service.applyFunction, callers),
             clone: serviceFunctionSequence(plan, service.cloneFunction, callers),
+            ...(startBody ? { startBody } : {}),
             start:
-                service.startFunction === undefined
+                startBody || service.startFunction === undefined
                     ? []
                     : serviceFunctionSequence(plan, service.startFunction, callers),
             interpolate:

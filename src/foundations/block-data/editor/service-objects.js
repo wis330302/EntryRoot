@@ -60,6 +60,17 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-object
                 params: [null],
                 statements: [],
             }));
+        const startBlocks = () => {
+            if (!sequences.startBody) return calls(sequences.start);
+            const body = jsonClone(sequences.startBody);
+            const rekey = (node) => {
+                if (!node || typeof node !== 'object') return;
+                if (node.type) node.id = nextId();
+                Object.values(node).forEach(rekey);
+            };
+            rekey(body);
+            return body;
+        };
         const runner = (eventType, y) => {
             const frame = serviceStepsPresented(service)
                 ? [
@@ -119,7 +130,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-object
                     x: 50,
                     y,
                 },
-                ...(eventType === 'when_run_button_click' ? calls(sequences.start) : []),
+                ...(eventType === 'when_run_button_click' ? startBlocks() : []),
                 ...(serviceGatesSample(service) ? [serviceGateReset(service, nextId)] : []),
 
                 ...(serviceStepsPresented(service)
@@ -574,7 +585,13 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-object
         if (runnerThreads.length !== 2) return false;
         for (const thread of runnerThreads) {
             const blocks = thread?.getBlocks?.() || [];
-            const start = blocks[0]?.type === 'when_run_button_click' ? sequences.start : [];
+            const onStart = blocks[0]?.type === 'when_run_button_click';
+            const inline = onStart && sequences.startBody;
+            const start = onStart ? inline || sequences.start : [];
+            const matchesStart = inline
+                ? canonical(hostScriptShape(thread.toJSON().slice(1, 1 + start.length))) ===
+                  canonical(hostScriptShape(inline))
+                : start.every((id, i) => blocks[i + 1]?.type === 'func_' + id);
             const presented = serviceStepsPresented(service);
 
             const lead = presented ? 1 : 0;
@@ -641,8 +658,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-object
             if (
                 blocks.length !== expectedLength ||
                 !expectedEvents.delete(blocks[0]?.type) ||
-                canonical(blocks.slice(1, 1 + start.length).map((block) => block.type)) !==
-                    canonical(start.map((id) => `func_${id}`)) ||
+                !matchesStart ||
                 (reset && !serviceGateResetMatches(service, blocks[1 + start.length])) ||
                 (presented &&
                     (blocks[repeatIndex - 1]?.type !== 'message_cast_wait' ||

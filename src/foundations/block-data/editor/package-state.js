@@ -366,7 +366,10 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('package-state'
             plan,
             contracts,
             null,
-            (model) => model.binding === 'package' && !Entry.variableContainer.functions_[model.id],
+            (model) =>
+                model.binding === 'package' &&
+                !virtualServiceFunctions.has(model.id) &&
+                !Entry.variableContainer.functions_[model.id],
         );
         const functions = new PaletteFunctions([
             ...existing.filter(Boolean).map((func) => [func.id, func]),
