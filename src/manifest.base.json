@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "EntryRoot",
-  "version": "0.0.9",
+  "version": "0.0.10",
   "minimum_chrome_version": "142",
   "action": {
     "default_title": "EntryRoot 모드 선택",
@@ -15,7 +15,7 @@
     "https://playentry.org/*"
   ],
   "background": {
-    "service_worker": "foundation/worker-0.0.9.mjs",
+    "service_worker": "foundation/worker-0.0.10.mjs",
     "type": "module"
   },
   "content_security_policy": {

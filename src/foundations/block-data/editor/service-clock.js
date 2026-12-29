@@ -67,6 +67,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
             measured: true,
             counterInRunner: false,
             carry: true,
+            stableRatio: 0.9,
+            pendingMark: 0.21875,
             carryMin: 0.5,
             repay: 0.1,
             debtMax: 1,
@@ -78,6 +80,10 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
     const HOST_CLOCK_CURRENT = HOST_CLOCK_MEASURED_DATE_CARRY;
 
     const HOST_CLOCK_RETIRED_SHAPES = Object.freeze({
+        'measured-date-carry@ae958a505': Object.freeze({
+            controller: '73341.159fd479.f253d259',
+            probe: '2318.8978a30b.e8b9dcf5',
+        }),
         'measured-date-carry@74630f211': Object.freeze({
             controller: '97501.65e6ea49.b30907a4',
             probe: '2318.8978a30b.e8b9dcf5',
@@ -206,7 +212,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
         ];
         const ticksCounted = () => coordinate('self', 'x');
         const windowTick = () =>
-            spec.dateWindow
+            spec.dateWindow || spec.carry
                 ? calc(number(1), 'DIVIDE', ticksCounted())
                 : calc(
                       number(HOST_CLOCK_WINDOW_SECONDS),
@@ -311,12 +317,10 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
         const wholeLimit = () => calc(limit(), 'PLUS', number(1));
 
         const measuredLimit = () => calc(ticksCounted(), 'MINUS', number(1));
-        const matchedSecond = () => [
-            rawBlock('direction_absolute', [measuredLimit(), null]),
-            rawBlock('locate_y', [calc(number(1), 'DIVIDE', ticksCounted()), null]),
-        ];
+        const setLimit = (base) => rawBlock('direction_absolute', [base(), null]);
+        const matchedSecond = () => [setLimit(measuredLimit), rawBlock('locate_y', [windowTick(), null])];
 
-        const recordDebt = (base) => [
+        const recordDebt = () => [
             rawBlock(
                 'if_else',
                 [compare(selfY(), 'GREATER', number(0)), null, null],
@@ -328,7 +332,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                             [[rawBlock('locate_y', [number(spec.debtMax), null])]],
                         ),
                         rawBlock('direction_absolute', [
-                            calc(base(), 'PLUS', calc(selfY(), 'MULTI', number(spec.debtUnit))),
+                            calc(limit(), 'PLUS', calc(selfY(), 'MULTI', number(spec.debtUnit))),
                             null,
                         ]),
                     ],
@@ -338,7 +342,6 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                             [compare(selfY(), 'LESS', number(spec.carryMin - 1)), null],
                             [[rawBlock('locate_y', [number(spec.carryMin - 1), null])]],
                         ),
-                        rawBlock('direction_absolute', [base(), null]),
                     ],
                 ],
             ),
@@ -358,20 +361,20 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
         const plainDebt = (prior) =>
             rawBlock('locate_y', [calc(prior, 'MINUS', calc(selfY(), 'MULTI', ticksCounted())), null]);
 
-        const owed = () =>
-            calc(calc(remainder(limit(), number(0.25)), 'DIVIDE', number(spec.debtUnit)), 'PLUS', number(1));
+        const debtPart = () => remainder(remainder(limit(), number(0.25)), number(spec.pendingMark));
+        const owed = () => calc(calc(debtPart(), 'DIVIDE', number(spec.debtUnit)), 'PLUS', number(1));
         const markedSecond = () => [
             plainDebt(owed()),
             rawBlock(
                 'if_else',
                 [compare(ticksCounted(), 'GREATER_OR_EQUAL', plainWhole()), null, null],
                 [
-                    recordDebt(measuredLimit),
+                    [setLimit(measuredLimit)],
                     [
                         rawBlock(
                             'if_else',
                             [compare(limitMark(), 'GREATER_OR_EQUAL', number(0.25)), null, null],
-                            [recordDebt(continuedDip), recordDebt(firstMarkedDip)],
+                            [[setLimit(continuedDip)], [setLimit(firstMarkedDip)]],
                         ),
                     ],
                 ],
@@ -415,7 +418,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                 [[make(halfTick())], [make(floorTick())]],
             );
 
-        const overDebt = () => calc(calc(limitMark(), 'MINUS', number(0.5)), 'DIVIDE', number(spec.debtUnit));
+        const overDebt = () => calc(debtPart(), 'DIVIDE', number(spec.debtUnit));
         const overTarget = () =>
             withOverTick((tick) =>
                 rawBlock('locate_y', [
@@ -454,6 +457,62 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                     null,
                 ]),
             );
+
+        const coverage = (op) =>
+            compare(calc(ticksCounted(), 'MULTI', selfY()), op, number(spec.stableRatio));
+        const firstShortWindow = () => [
+            setLimit(firstDip),
+            rawBlock(
+                '_if',
+                [coverage('LESS'), null],
+                [[plainDebt(number(1)), ...recordDebt(), ...payDebt()]],
+            ),
+        ];
+        const settling = () =>
+            rawBlock('boolean_and_or', [
+                compare(debtPart(), 'EQUAL', number(0)),
+                'AND',
+                coverage('GREATER_OR_EQUAL'),
+            ]);
+        const secondDip = () =>
+            rawBlock('boolean_and_or', [
+                compare(limitMark(), 'EQUAL', number(0.25)),
+                'AND',
+                compare(ticksCounted(), 'LESS', plainWhole()),
+            ]);
+
+        const settleTick = () => [
+            rawBlock(
+                'if_else',
+                [secondDip(), null, null],
+                [
+                    [setLimit(() => calc(limit(), 'PLUS', number(spec.pendingMark)))],
+                    [
+                        rawBlock(
+                            'if_else',
+                            [compare(selfY(), 'GREATER', windowTick()), null, null],
+                            [[rawBlock('locate_y', [windowTick(), null])], [averaged()]],
+                        ),
+                        setLimit(measuredLimit),
+                    ],
+                ],
+            ),
+        ];
+        const adjustTick = () => [
+            rawBlock(
+                'if_else',
+                [overMark(), null, null],
+                [
+                    [
+                        rawBlock('if_else', [isHeld(), null, null], [[heldTarget()], [overTarget()]]),
+                        setLimit(measuredLimit),
+                    ],
+                    markedSecond(),
+                ],
+            ),
+            ...recordDebt(),
+            ...payDebt(),
+        ];
 
         const rateMark = () => coordinate(ids.probeObjectId, 'rotation');
         const counted = () => calc(ticksCounted(), 'PLUS', rateMark());
@@ -565,23 +624,9 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                                                             [
                                                                 rawBlock(
                                                                     'if_else',
-                                                                    [overMark(), null, null],
-                                                                    [
-                                                                        [
-                                                                            rawBlock(
-                                                                                'if_else',
-                                                                                [isHeld(), null, null],
-                                                                                [
-                                                                                    [heldTarget()],
-                                                                                    [overTarget()],
-                                                                                ],
-                                                                            ),
-                                                                            ...recordDebt(measuredLimit),
-                                                                        ],
-                                                                        markedSecond(),
-                                                                    ],
+                                                                    [settling(), null, null],
+                                                                    [settleTick(), adjustTick()],
                                                                 ),
-                                                                ...payDebt(),
                                                             ],
                                                             [
                                                                 rawBlock(
@@ -595,14 +640,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('service-clock'
                                                                         null,
                                                                         null,
                                                                     ],
-                                                                    [
-                                                                        matchedSecond(),
-                                                                        [
-                                                                            plainDebt(number(1)),
-                                                                            ...recordDebt(firstDip),
-                                                                            ...payDebt(),
-                                                                        ],
-                                                                    ],
+                                                                    [matchedSecond(), firstShortWindow()],
                                                                 ),
                                                             ],
                                                         ],
