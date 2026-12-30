@@ -51,6 +51,22 @@
         (entry = globalThis.Entry, revision = loadRevision) =>
         () =>
             revision === loadRevision && entry === globalThis.Entry;
+
+    const blockDragActive = () => {
+        const workspace = globalThis.Entry?.getMainWS?.();
+        return Boolean(
+            workspace?.board?.dragBlock ||
+            workspace?.overlayBoard?.dragBlock ||
+            workspace?.selectedBoard?.dragBlock ||
+            workspace?.getBlockMenu?.()?.dragBlock,
+        );
+    };
+    const waitForBlockDrop = async (isCurrent = watchProject()) => {
+        while (isCurrent() && blockDragActive()) {
+            await new Promise((resolve) => setTimeout(resolve, 80));
+        }
+        return isCurrent();
+    };
     const notifyLoaded = (entry, revision, preferredId, result) => {
         const isCurrent = watchProject(entry, revision);
         const ready = () => {
@@ -186,7 +202,12 @@
         }
     };
     const runsOn = (record, artifact) => record.savedForm || !savedFormActive(artifact);
-    const reprojectArtifact = (source, sourceOwned = false, deferNativeDefaults = false) => {
+    const reprojectArtifact = (
+        source,
+        sourceOwned = false,
+        deferNativeDefaults = false,
+        afterPlacement = false,
+    ) => {
         let artifact;
         let changed = false;
         const pendingReports = [];
@@ -206,7 +227,12 @@
             for (const [id, record] of [...transforms.entries()].sort((left, right) =>
                 right[0].localeCompare(left[0], 'en'),
             )) {
-                if (typeof record.reproject !== 'function' || !runsOn(record, artifact)) continue;
+                if (
+                    (afterPlacement && !record.afterPlacement) ||
+                    typeof record.reproject !== 'function' ||
+                    !runsOn(record, artifact)
+                )
+                    continue;
                 const outcome = record.reproject(
                     artifact,
                     Object.freeze({
@@ -1521,6 +1547,7 @@
                             'transform',
                             'reproject',
                             'needsReconcile',
+                            'afterPlacement',
                             'report',
                             'immutable',
                             'backupNote',
@@ -1543,6 +1570,10 @@
                 (specification.backupNote !== undefined && typeof specification.backupNote !== 'function') ||
                 (specification.needsReconcile !== undefined &&
                     typeof specification.needsReconcile !== 'function') ||
+                (specification.afterPlacement !== undefined &&
+                    typeof specification.afterPlacement !== 'boolean') ||
+                (specification.afterPlacement &&
+                    (!specification.needsReconcile || !specification.reproject)) ||
                 (specification.report !== undefined && typeof specification.report !== 'function') ||
                 (specification.immutable !== undefined && typeof specification.immutable !== 'boolean') ||
                 (specification.savedForm !== undefined && typeof specification.savedForm !== 'boolean')
@@ -1554,6 +1585,7 @@
                     transform: specification.transform,
                     reproject: specification.reproject,
                     needsReconcile: specification.needsReconcile,
+                    afterPlacement: specification.afterPlacement === true,
                     report: specification.report,
                     immutable: specification.immutable === true,
                     backupNote: specification.backupNote,
@@ -1595,6 +1627,8 @@
             }
         },
         watchProject,
+        blockDragActive,
+        waitForBlockDrop,
         releaseVerbatim() {
             if (verbatimEntry) loadRevision++;
             verbatimEntry = null;
@@ -1606,21 +1640,29 @@
         setAfterProjectLoad(listener) {
             afterProjectLoad = typeof listener === 'function' ? listener : null;
         },
-        async reconcileMaterialized() {
+        async reconcileMaterialized({ afterPlacement = false } = {}) {
             const Entry = globalThis.Entry;
             if (!Entry) return null;
             if (verbatimEntry === Entry) return false;
+            if (blockDragActive() && !(await waitForBlockDrop())) return false;
             try {
-                if (![...transforms.values()].some((record) => record.needsReconcile?.(Entry))) return false;
+                if (
+                    ![...transforms.values()].some(
+                        (record) =>
+                            (!afterPlacement || record.afterPlacement) && record.needsReconcile?.(Entry),
+                    )
+                )
+                    return false;
             } catch {
                 return null;
             }
-            return owner.reconcileLoaded();
+            return owner.reconcileLoaded({ afterPlacement });
         },
-        async reconcileLoaded() {
+        async reconcileLoaded({ afterPlacement = false } = {}) {
             const Entry = globalThis.Entry;
             if (!install() || typeof Entry?.clearProject !== 'function') return null;
             if (verbatimEntry === Entry) return false;
+            if (blockDragActive() && !(await waitForBlockDrop())) return false;
             dropBoardRedraw();
             let source;
             try {
@@ -1630,7 +1672,7 @@
             }
             if (!source || typeof source !== 'object') return null;
 
-            const outcome = reprojectArtifact(source, false, true);
+            const outcome = reprojectArtifact(source, false, true, afterPlacement);
             if (outcome.failed) return null;
             if (!outcome.changed) return false;
 
@@ -1678,6 +1720,7 @@
 
         async reinstallLoaded(context, finish) {
             const Entry = globalThis.Entry;
+            if (blockDragActive() && !(await waitForBlockDrop())) return false;
             if (
                 !install() ||
                 typeof Entry?.clearProject !== 'function' ||

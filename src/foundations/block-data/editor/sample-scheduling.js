@@ -369,12 +369,14 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('sample-schedul
                     if (!service?.sampleShortcut) continue;
                     for (const object of Entry.container?.getAllObjects?.() || []) {
                         const code = object?.script;
-                        const samples =
-                            code
-                                ?.getThreads?.()
-                                .filter((candidate) =>
-                                    isSampleThreadOf(candidate.getBlocks(), packageState),
-                                ) || [];
+                        const samples = [],
+                            leads = [];
+                        for (const candidate of code?.getThreads?.() || []) {
+                            const blocks = candidate.getBlocks();
+                            if (leadThreadIn(blocks)) leads.push(candidate);
+                            if (isSampleThreadOf(blocks, packageState)) samples.push(candidate);
+                        }
+                        if (!samples.length && !leads.length) continue;
                         const cellOf = (pattern, index) =>
                             (Entry.variableContainer.lists_ || []).find(
                                 (list) =>
@@ -382,9 +384,6 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('sample-schedul
                                     pattern.test(String(list?.id_ ?? '')),
                             )?.array_?.[index - 1]?.data;
 
-                        const leads = (code?.getThreads?.() || []).filter((candidate) =>
-                            leadThreadIn(candidate.toJSON()),
-                        );
                         for (const lead of leads) {
                             if (keepSaved || sampleShortcutRun.swaps.some((swap) => swap.thread === lead))
                                 continue;
@@ -397,10 +396,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('sample-schedul
                             });
                         }
                         if (leads.length) continue;
-                        if (
-                            samples.length &&
-                            sampleLeadMayApply(packageState.plan, code.toJSON?.() ?? [], contentOf, cellOf)
-                        ) {
+                        const threads = code.toJSON?.() ?? [];
+                        if (sampleLeadMayApply(packageState.plan, threads, contentOf, cellOf)) {
                             const [sample] = samples;
                             const json = sample.toJSON();
 
@@ -424,7 +421,6 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('sample-schedul
                             continue;
                         }
 
-                        const threads = code.toJSON?.() ?? [];
                         const mayApply = sampleShortcutMayApply(
                             packageState.plan,
                             threads,

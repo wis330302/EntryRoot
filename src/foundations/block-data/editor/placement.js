@@ -399,8 +399,10 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('placement', (b
         blockOwners = new Map(),
         items = unboundBlocks(packageState),
         reinstall = false,
+        record = (operation) => operation(),
     ) => {
         const Entry = globalThis.Entry;
+        const isCurrent = artifactCompilerOwner?.watchProject?.() || (() => Entry === globalThis.Entry);
         const assigned = new Map();
         const orderBatch = reinstall ? { pending: false } : null;
         const pending = new Map();
@@ -434,6 +436,10 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('placement', (b
             return !foreignOwnerAliases(object, new Map([[id, alias]])).length;
         };
         for (const { block: original, object: scriptObject, func } of items) {
+            if (artifactCompilerOwner?.blockDragActive?.())
+                await artifactCompilerOwner.waitForBlockDrop(isCurrent);
+            if (!isCurrent()) return;
+
             const code = scriptObject?.script || func?.content;
             const block = code?.findById ? code.findById(original.id) : original;
             if (!block || block.type !== original.type) continue;
@@ -454,9 +460,23 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('placement', (b
             const group = pending.get(object);
             pending.delete(object);
             const bindings = await prepareFirstUseObjectBindings(packageState, object, block.type, group);
+
+            if (artifactCompilerOwner?.blockDragActive?.())
+                await artifactCompilerOwner.waitForBlockDrop(isCurrent);
+            if (!isCurrent()) return;
+            if (
+                packageState.active ||
+                block.type !== type ||
+                (code?.findById && code.findById(block.id) !== block) ||
+                (scriptObject?.script || func?.content) !== code ||
+                (Entry.container?.getObject && Entry.container.getObject(object.id) !== object) ||
+                (func && Entry.variableContainer?.getFunction?.(func.id) !== func) ||
+                (!reinstall && Entry.stateManager?.redoStack_?.length)
+            )
+                continue;
             for (const binding of bindings) packageState.objectBindings.set(binding.objectId, binding);
             const use = prepareObjectFirstUse(packageState, block.type, block.type, bindings);
-            if (use) finishObjectFirstUse({ ...use, healBlock: block, orderBatch });
+            if (use) record(() => finishObjectFirstUse({ ...use, healBlock: block, orderBatch }));
             if (
                 !reinstall ||
                 !use ||

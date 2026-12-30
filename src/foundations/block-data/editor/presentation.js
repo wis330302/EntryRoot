@@ -72,10 +72,64 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
         schedule,
     } = bindings;
 
-    const presentCategories = async (packages, archives) => {
+    const refreshPresentationOnly = (placementHistory, current, digests) => {
+        if (placementHistory) return true;
+        const history = globalThis.Entry?.stateManager;
+        return Boolean(
+            digests.size &&
+            current?.size === digests.size &&
+            [...digests].every((key) => current.has(key)) &&
+            (history?.undoStack_?.length || history?.redoStack_?.length || history?.isRestoring?.()),
+        );
+    };
+    const samePlacementHistory = (placementHistory, stack) => {
+        return Boolean(
+            placementHistory?.size &&
+            placementHistory.size === stack.length &&
+            stack.every((item) => placementHistory.has(item)),
+        );
+    };
+    const restorePresentedProject = async (
+        refreshOnly,
+        artifactOwner,
+        valueOwner,
+        plans,
+        presentationSources,
+    ) => {
+        let expanded = false;
+        if (!refreshOnly && liveSavedForm()) {
+            const current = new Set([...plans.keys()].map((digest) => digest.slice(0, 24)));
+            const stale = Object.keys(globalThis.Entry.variableContainer?.functions_ || {}).some((id) => {
+                const prefix = id.match(/^ers0[gd]?([0-9a-f]{24})/)?.[1];
+                return prefix && !current.has(prefix);
+            });
+            if (stale) {
+                savedIdentityOwner()?.requestExpand?.();
+                expanded = await artifactOwner.reconcileLoaded();
+                if (expanded === null)
+                    return { status: 'NOT_READY', code: 'PRESENT_SAVED_FORM_EXPAND_FAILED' };
+            }
+        }
+        const saved = liveSavedForm();
+        if (saved && !ensureSavedFormEditBoundary()) {
+            return { status: 'NOT_READY', code: 'PRESENT_SAVED_FORM_BOUNDARY_MISMATCH' };
+        }
+        if (refreshOnly) return { changed: false };
+        const values = restoreLoadedValueChoiceBlocks(valueOwner);
+        const flow = values.failed
+            ? await artifactOwner.reconcileLoaded()
+            : await artifactOwner.reconcileMaterialized();
+        if (flow === null) return { status: 'NOT_READY', code: 'PRESENT_FLOW_CHOICE_RESTORE_MISMATCH' };
+        const removed = !saved && removeUnreadSharedLists(plans, presentationSources);
+        return { changed: Boolean(expanded || flow || values.restored || removed) };
+    };
+
+    const presentCategories = async (packages, archives, { placementHistory } = {}) => {
+        const isCurrent = artifactCompilerOwner?.watchProject?.() ?? (() => true);
         let presentedPackages;
         let presentedArchives;
         await yieldToBrowser();
+        if (!isCurrent()) return { status: 'NO_CHANGE', code: 'PRESENT_PROJECT_CHANGED' };
         try {
             presentedPackages = validatePresentation(packages);
             presentedArchives = validatePresentation(archives);
@@ -165,6 +219,11 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
         });
         const desiredDigests = new Set(presentedPackages.map((item) => item.plan.package.admittedDigest));
         const statesReady = [...desiredDigests].every((item) => menu.__entryRootPendingPackages?.has?.(item));
+        const previousPackages = menu.__entryRootPendingPackages;
+        const refreshOnly = () => refreshPresentationOnly(placementHistory, previousPackages, desiredDigests);
+        if (!isCurrent() || Entry.playground?.blockMenu !== menu) {
+            return { status: 'NO_CHANGE', code: 'PRESENT_PROJECT_CHANGED' };
+        }
         if (menu.__entryRootPresentationSignature !== signature || !nativeReady || !statesReady) {
             presentationChanged = true;
             const packageStates = new Map();
@@ -348,42 +407,16 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
 
             ensureAccessOwnerArtifactNormalization();
 
-            let expandedSavedForm = false;
-            if (liveSavedForm()) {
-                const current = new Set(
-                    presentedPackages.map((item) => item.plan.package.admittedDigest.slice(0, 24)),
-                );
-                const stale = Object.keys(Entry.variableContainer?.functions_ || {}).some((id) => {
-                    const prefix = id.match(/^ers0[gd]?([0-9a-f]{24})/)?.[1];
-                    return prefix && !current.has(prefix);
-                });
-                if (stale) {
-                    savedIdentityOwner()?.requestExpand?.();
-                    expandedSavedForm = await artifactOwner.reconcileLoaded();
-                    if (expandedSavedForm === null)
-                        return { status: 'NOT_READY', code: 'PRESENT_SAVED_FORM_EXPAND_FAILED' };
-                }
-            }
-            const savedPresentation = liveSavedForm();
-            if (savedPresentation && !ensureSavedFormEditBoundary()) {
-                return { status: 'NOT_READY', code: 'PRESENT_SAVED_FORM_BOUNDARY_MISMATCH' };
-            }
-            const restoredValueBlocks = restoreLoadedValueChoiceBlocks(valueOwner);
-            const restoredLoadedFlow = restoredValueBlocks.failed
-                ? await artifactOwner.reconcileLoaded()
-                : await artifactOwner.reconcileMaterialized();
-            if (restoredLoadedFlow === null) {
-                return { status: 'NOT_READY', code: 'PRESENT_FLOW_CHOICE_RESTORE_MISMATCH' };
-            }
-
-            const removedSharedLists =
-                !savedPresentation && removeUnreadSharedLists(plans, presentationSources);
-            if (
-                expandedSavedForm ||
-                restoredLoadedFlow ||
-                restoredValueBlocks.restored ||
-                removedSharedLists
-            ) {
+            if (!isCurrent()) return { status: 'NO_CHANGE', code: 'PRESENT_PROJECT_CHANGED' };
+            const restored = await restorePresentedProject(
+                refreshOnly(),
+                artifactOwner,
+                valueOwner,
+                plans,
+                presentationSources,
+            );
+            if (restored.status) return restored;
+            if (restored.changed) {
                 before = capture('presentation');
                 if (before.status !== 'CAPTURED') return before;
                 historyBefore = Entry.stateManager.getUndoStack();
@@ -690,12 +723,14 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
                 }
             }
             await yieldToBrowser();
+            if (!isCurrent()) return { status: 'NO_CHANGE', code: 'PRESENT_PROJECT_CHANGED' };
             if (
                 !(await projectExistingFlowChoiceBlocks(previousFlowChoiceTargets, flowChoiceTargets)) ||
                 flowOwner.prune?.() !== true
             ) {
                 return { status: 'NOT_READY', code: 'PRESENT_FLOW_CHOICE_PROJECTION_MISMATCH' };
             }
+            if (!isCurrent()) return { status: 'NO_CHANGE', code: 'PRESENT_PROJECT_CHANGED' };
             for (const category of presentedCategories) {
                 if (globalThis.Lang?.Blocks) {
                     globalThis.Lang.Blocks[category.id.toUpperCase()] = category.label;
@@ -776,11 +811,24 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
         let serviceRestored = false;
 
         let collected = null;
+        if (!isCurrent()) return { status: 'NO_CHANGE', code: 'PRESENT_PROJECT_CHANGED' };
+        const relink = refreshOnly();
+        const groupWithPlacement = samePlacementHistory(placementHistory, Entry.stateManager.undoStack_);
         const releaseServiceListRedraw = deferListRedraw();
         try {
             for (const packageState of liveSavedForm()
                 ? []
                 : menu.__entryRootPendingPackages?.values?.() || []) {
+                if (relink) {
+                    if (
+                        !Entry.stateManager.redoStack_.length &&
+                        rebindLazyImports(packageState, groupWithPlacement || serviceRestored) === 'REBOUND'
+                    ) {
+                        serviceRestored = true;
+                    }
+                    continue;
+                }
+
                 let references = null;
                 const referencesOnce = (state) =>
                     (references ||= externalPublicReferences(state, (collected ||= projectBlockTypes())));
@@ -804,6 +852,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
             releaseServiceListRedraw();
         }
         await yieldToBrowser();
+        if (!isCurrent()) return { status: 'NO_CHANGE', code: 'PRESENT_PROJECT_CHANGED' };
         if (serviceRestored) {
             before = capture('presentation');
             if (before.status !== 'CAPTURED') return before;
@@ -952,6 +1001,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
 
         const initialLoad = artifactCompilerOwner?.watchProject?.() ?? (() => true);
         if (
+            !relink &&
             !liveSavedForm() &&
             (await reinstallOldPackages(initialLoad).catch(() => false)) &&
             initialLoad()
@@ -960,12 +1010,15 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
         }
         const healOpenProject = (preferredId, isCurrent = initialLoad) => {
             if (!isCurrent() || globalThis.Entry?.playground?.blockMenu !== menu) return;
+            if (liveSavedForm()) ensureSavedFormEditBoundary();
             normalizePresentedObjectSelection(preferredId);
             if (isCurrent !== initialLoad) {
                 ensurePluginFunctionPaletteBoundary();
                 reconcileInternalPresentation(menu, currentPresentationPlans(menu));
             }
             void schedule(async () => {
+                if (artifactCompilerOwner?.blockDragActive?.())
+                    await artifactCompilerOwner.waitForBlockDrop(isCurrent);
                 if (!isCurrent() || liveSavedForm() || globalThis.Entry?.playground?.blockMenu !== menu)
                     return;
                 resetOwnerNormalizer();
@@ -982,7 +1035,10 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
             });
         };
         artifactCompilerOwner?.setAfterProjectLoad?.(healOpenProject);
-        setTimeout(healOpenProject, 0);
+        if (!relink)
+            setTimeout(() => {
+                if (!refreshOnly()) healOpenProject();
+            }, 0);
         menu.__entryRootPresentationSignature = signature;
         return { status: 'SUCCESS', categories: presentedCategories.map((item) => item.id) };
     };

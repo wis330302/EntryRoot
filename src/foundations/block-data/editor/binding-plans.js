@@ -26,6 +26,9 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('binding-plans'
         objectStateModel,
         serviceBindsEveryObject,
         serviceFunctionSequences,
+        beginStateReads,
+        beginInputReads,
+        messageMiss,
     } = bindings;
     let invariantContext, savedAliases, warnBrokenOwnerCalls;
     link((ports) => {
@@ -562,7 +565,9 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('binding-plans'
             },
         };
         const originalRaiseEvent = Entry.Code.prototype.raiseEvent;
-        const guardedRaiseEvent = function (eventType, ...args) {
+        let misses;
+        const guardedRaiseEvent = function (eventType, entity, value) {
+            if (eventType === 'when_message_cast' && misses?.(this, value)) return [];
             if (
                 eventType === 'funcDef' &&
                 !Entry.engine?.isState?.('run') &&
@@ -587,14 +592,14 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('binding-plans'
                     },
                 ];
             }
-            return Reflect.apply(originalRaiseEvent, this, [eventType, ...args]);
+            return Reflect.apply(originalRaiseEvent, this, arguments);
         };
         Object.defineProperty(guardedRaiseEvent, '__entryRootManagedStopBoundary', {
             value: controller,
         });
         Entry.Code.prototype.raiseEvent = guardedRaiseEvent;
         const originalExecute = Entry.Executor.prototype.execute;
-        const guardedExecute = function (...args) {
+        const guardedExecute = function () {
             if (!Entry.engine?.isState?.('run') && controller.isManagedCode(this.code)) {
                 controller.blockedExecutions += 1;
                 this.result = {
@@ -605,15 +610,43 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('binding-plans'
                 if (!this.isEnd?.()) this.end?.();
                 return undefined;
             }
-            return Reflect.apply(originalExecute, this, args);
+            return Reflect.apply(originalExecute, this, arguments);
         };
         Object.defineProperty(guardedExecute, '__entryRootManagedStopBoundary', {
             value: controller,
         });
         Entry.Executor.prototype.execute = guardedExecute;
         refresh();
-        Entry.addEventListener('run', refresh);
+        let restoreReads, restoreInputs, restoreLayer;
+        Entry.addEventListener('run', () => {
+            restoreLayer?.();
+            restoreLayer = null;
+            restoreInputs?.();
+            restoreInputs = null;
+            misses = null;
+            refresh();
+            if (controller.managedCodeCount && Entry.type === 'workspace') {
+                restoreLayer = globalThis[Symbol.for('entryroot.editor-scale/1')]?.beginPlayback?.();
+                restoreReads ||= beginStateReads(Entry.variableContainer);
+                const project = new WeakSet();
+                for (const func of Object.values(Entry.variableContainer?.functions_ || {})) {
+                    if (func?.content instanceof Entry.Code) project.add(func.content);
+                }
+                for (const object of Entry.container?.getAllObjects?.() || []) {
+                    if (object?.script instanceof Entry.Code) project.add(object.script);
+                }
+                restoreInputs = beginInputReads(Entry, project);
+                misses = messageMiss(Entry, originalRaiseEvent);
+            }
+        });
         Entry.addEventListener('beforeStop', () => {
+            misses = null;
+            restoreLayer?.();
+            restoreLayer = null;
+            restoreInputs?.();
+            restoreInputs = null;
+            restoreReads?.();
+            restoreReads = null;
             refresh();
             controller.stopCount += 1;
             controller.clearedExecutors += stopManagedFunctionExecutors(

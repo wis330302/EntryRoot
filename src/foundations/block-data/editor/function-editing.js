@@ -131,6 +131,12 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
     let saveTextWarmup = null;
     let saveTextWarmupTimer = null;
 
+    const metricFunctionText = (func) => {
+        const code = func.content;
+        if (typeof code === 'string') return code;
+        return saveTextWarmup?.readMetric?.(func, code) ?? JSON.stringify(code?.toJSON?.() || []);
+    };
+
     const saveTextPointerDown = () =>
         globalThis[Symbol.for('entryroot.artifact-compiler/1')]?.isPointerHeld?.() === true;
 
@@ -238,6 +244,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
 
         const environment = () => [
             JSON.stringify,
+            globalThis.JSON?.stringify,
             globalThis._?.omit,
             globalThis._?.pick,
             Entry.Block.prototype.toJSON,
@@ -317,6 +324,20 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
         };
 
         saveTextWarmup = {
+            readMetric(func, code) {
+                if (
+                    !code ||
+                    func.blockMenuBlock ||
+                    !pluginFunctionType.test(`func_${func.id}`) ||
+                    code.stringify !== wrappedStringify ||
+                    globalThis.JSON?.stringify !== JSON.stringify ||
+                    !unchanged() ||
+                    !reusable(code) ||
+                    !pickReady(Entry.variableContainer?.functions_)
+                )
+                    return;
+                return savedTextFor(code, []);
+            },
             pending: () =>
                 (hiddenContents(globalThis.Entry?.variableContainer?.functions_) || []).filter(
                     (code) => reusable(code) && !savedFunctionText.has(code),
@@ -395,20 +416,25 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
     let savedFormExpansion = null;
     // 압축된 호출을 편집 가능한 형태로 복원한 다음 수정 사항을 반영한다.
     const expandSavedFormForEdit = () => {
-        if (savedFormExpansion) return savedFormExpansion;
+        if (savedFormExpansion?.isCurrent()) return savedFormExpansion.promise;
         const Entry = globalThis.Entry;
         const compiler = globalThis[Symbol.for('entryroot.artifact-compiler/1')];
         const owner = savedIdentityOwner();
         if (!owner?.requestExpand || typeof compiler?.reconcileLoaded !== 'function')
             return Promise.resolve(null);
+        const isCurrent = compiler.watchProject?.() ?? (() => globalThis.Entry === Entry);
         Entry?.toast?.warning?.(
             'EntryRoot 플러그인',
             '편집에 필요한 블록을 복원하고 있습니다. 복원이 끝나면 다시 시도해 주세요.',
         );
-        owner.requestExpand();
-        savedFormExpansion = Promise.resolve()
-            .then(() => compiler.reconcileLoaded())
-            .then(async (reloaded) => {
+        const promise = Promise.resolve()
+            .then(async () => {
+                if (compiler.blockDragActive?.()) await compiler.waitForBlockDrop(isCurrent);
+                if (!isCurrent() || !liveSavedForm()) return false;
+
+                owner.requestExpand();
+                const reloaded = await compiler.reconcileLoaded();
+                if (!isCurrent()) return false;
                 if (reloaded !== true) {
                     Entry?.toast?.alert?.(
                         'EntryRoot 플러그인',
@@ -418,19 +444,47 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
                 }
 
                 try {
-                    await schedule(() => presentCategories(request.packages, request.archives));
+                    await schedule(
+                        () => isCurrent() && presentCategories(request.packages, request.archives),
+                    );
                 } catch {}
                 return reloaded;
             })
             .finally(() => {
-                savedFormExpansion = null;
+                if (savedFormExpansion?.promise === promise) savedFormExpansion = null;
             });
-        return savedFormExpansion;
+        savedFormExpansion = { isCurrent, promise };
+        return promise;
     };
     const ensureSavedFormEditBoundary = () => {
         const Entry = globalThis.Entry;
         const prototype = Entry?.Commander?.prototype;
         if (typeof Entry?.do !== 'function' || typeof prototype?.do !== 'function') return false;
+        const menu = pluginMenu();
+        const clone = menu?.cloneToGlobal;
+        if (typeof clone !== 'function') return false;
+
+        let guardedClone = false;
+        for (let at = clone; at; at = at.__entryRootOriginal) {
+            if (at.__entryRootSavedFormClone === true) {
+                guardedClone = true;
+                break;
+            }
+        }
+        if (!guardedClone) {
+            const wrapped = function (...args) {
+                if (this === menu && liveSavedForm()) {
+                    void expandSavedFormForEdit();
+                    return;
+                }
+                return Reflect.apply(clone, this, args);
+            };
+            Object.defineProperties(wrapped, {
+                __entryRootSavedFormClone: { value: true },
+                __entryRootOriginal: { value: clone },
+            });
+            menu.cloneToGlobal = wrapped;
+        }
         const safe = new Set(
             SAVED_FORM_SAFE_COMMANDS.map((name) => Entry.STATIC?.COMMAND_TYPES?.[name]).filter(
                 (type) => type !== undefined,
@@ -746,6 +800,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
         saveTextSourceHash,
         scheduleSaveTextWarmup,
         ensureHiddenFunctionSaveText,
+        metricFunctionText,
         ensurePluginFunctionEditBoundary,
         expandSavedFormForEdit,
         ensureSavedFormEditBoundary,

@@ -22,6 +22,9 @@
         name: 'board-pan',
         board: '.entryBoardWrapper > svg.entryBoard',
         scrollbar: '.scrollbar',
+        workspace: '.entryPlaygroundWorkspace',
+        coordinates:
+            '.entryContainerListElementWorkspace.selectedObject .entryObjectCoordinateWorkspaceWrapper > input.entryObjectCoordinateInputWorkspace',
         layers: ['svgThreadGroup', 'svgBlockGroup', 'svgCommentGroup'],
         widget: 'entry-widget-',
     };
@@ -343,6 +346,164 @@
         return undefined;
     };
 
+    const coordinateLayer = (input, scale) => {
+        const holder = input.parentElement;
+        const label = input.previousElementSibling;
+        if (
+            !input.disabled ||
+            !label?.classList.contains('entryObjectCoordinateSpanWorkspace') ||
+            input.style.contentVisibility ||
+            input.style.verticalAlign ||
+            input.style.position ||
+            input.style.zIndex ||
+            holder.style.isolation
+        )
+            return null;
+        const style = getComputedStyle(input);
+        const parent = getComputedStyle(holder);
+        if (
+            parent.position !== 'relative' ||
+            style.position !== 'static' ||
+            parent.verticalAlign !== 'top' ||
+            style.textAlign !== 'left' ||
+            style.direction !== 'ltr' ||
+            style.contentVisibility !== 'visible' ||
+            !style.font ||
+            style.textIndent !== '0px' ||
+            !style.backgroundColor.startsWith('rgb(')
+        )
+            return null;
+        const box = input.getBoundingClientRect();
+        const outer = holder.getBoundingClientRect();
+        const inset = (side) =>
+            parseFloat(style['border' + side + 'Width']) + parseFloat(style['padding' + side]);
+        const left = inset('Left'),
+            top = inset('Top');
+        const width = box.width - left - inset('Right'),
+            height = box.height - top - inset('Bottom');
+        if (
+            !(width > 0 && height > 0) ||
+            box.width !== outer.width ||
+            box.height !== outer.height ||
+            box.left !== outer.left ||
+            box.top !== outer.top
+        )
+            return null;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(width * scale);
+        canvas.height = Math.round(height * scale);
+        canvas.setAttribute('aria-hidden', 'true');
+        canvas.style.cssText =
+            'position:absolute;pointer-events:none;left:' +
+            left +
+            'px;top:' +
+            top +
+            'px;width:' +
+            width +
+            'px;height:' +
+            height +
+            'px';
+        const ctx = canvas.getContext('2d', { alpha: false });
+        if (!ctx || !('letterSpacing' in ctx)) return null;
+        ctx.scale(canvas.width / width, canvas.height / height);
+        ctx.font = style.font;
+        ctx.letterSpacing = style.letterSpacing;
+        const { color, backgroundColor } = style;
+        const metrics = ctx.measureText('0');
+        const baseline = Math.round(
+            (height + metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2,
+        );
+        if (!Number.isFinite(baseline)) return null;
+        let last;
+        const draw = () => {
+            const value = input.value;
+            if (value === last) return;
+            ctx.fillStyle = backgroundColor;
+            ctx.fillRect(0, 0, width, height);
+            ctx.fillStyle = color;
+            ctx.fillText(value, 0, baseline);
+            last = value;
+        };
+        return {
+            mount() {
+                draw();
+                holder.appendChild(canvas);
+                input.style.verticalAlign = 'top';
+                input.style.contentVisibility = 'hidden';
+                holder.style.isolation = 'isolate';
+                input.style.position = 'relative';
+                input.style.zIndex = '-1';
+            },
+            update() {
+                if (
+                    !input.disabled ||
+                    !input.isConnected ||
+                    canvas.parentElement !== holder ||
+                    input.parentElement !== holder ||
+                    input.style.contentVisibility !== 'hidden' ||
+                    ctx.isContextLost?.()
+                )
+                    return false;
+                draw();
+                return true;
+            },
+            remove() {
+                canvas.remove();
+                if (input.style.contentVisibility === 'hidden')
+                    input.style.removeProperty('content-visibility');
+                if (input.style.verticalAlign === 'top') input.style.removeProperty('vertical-align');
+                if (input.style.position === 'relative') input.style.removeProperty('position');
+                if (input.style.zIndex === '-1') input.style.removeProperty('z-index');
+                if (holder.style.isolation === 'isolate') holder.style.removeProperty('isolation');
+            },
+        };
+    };
+    const watchCoordinates = () => {
+        if (!CSS.supports('content-visibility', 'hidden') || typeof requestAnimationFrame !== 'function')
+            return null;
+        let frame, layers;
+        const scale = globalThis.devicePixelRatio;
+        const clear = () => {
+            cancelAnimationFrame(frame);
+            for (const layer of layers || []) layer.remove();
+            layers = [];
+        };
+
+        const paint = () => {
+            try {
+                if (!layers) {
+                    const fields = document.querySelectorAll(ENTRY_SCREEN.coordinates);
+                    layers = Array.from(fields, (field) => coordinateLayer(field, scale)).filter(Boolean);
+                    if (!layers.length) return;
+                    for (const layer of layers) layer.mount();
+                }
+                if (scale !== globalThis.devicePixelRatio || !layers.every((layer) => layer.update()))
+                    return clear();
+                frame = requestAnimationFrame(paint);
+            } catch (error) {
+                clear();
+                turnOff('coordinate-layer', String(error?.message || error));
+            }
+        };
+        frame = requestAnimationFrame(paint);
+        return clear;
+    };
+    state.beginPlayback = () => {
+        try {
+            if (!globalThis.CSS?.supports?.('will-change', 'opacity')) return null;
+            const panel = document.querySelector(ENTRY_SCREEN.workspace);
+            if (!panel || panel.style.willChange || getComputedStyle(panel).willChange !== 'auto')
+                return null;
+            const stop = watchCoordinates();
+            panel.style.willChange = 'opacity';
+            return () => {
+                stop?.();
+                if (panel.style.willChange === 'opacity') panel.style.removeProperty('will-change');
+            };
+        } catch (error) {
+            turnOff('playback-layer', String(error?.message || error));
+        }
+    };
     state.install = (Entry) => {
         const { dropdown: measure } = ENTRY_MEASURES;
         try {

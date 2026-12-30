@@ -2,6 +2,7 @@
 
 globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normalization', (bindings, link) => {
     const {
+        artifactCompilerOwner,
         JSON,
         changePresentedFunctionType,
         pluginMenu,
@@ -9,6 +10,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
         internalServiceObject,
         serviceMessageIdPattern,
         OBJECT_OWNER_REBIND_COMMAND,
+        PROJECT_SERVICE_ADD_COMMAND,
         ensureOwnerRebindCommand,
         serviceBindsEveryObject,
         packagePrefix,
@@ -159,9 +161,17 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
         runs: 0,
         pendingCells: [],
         applying: false,
-        paletteDrag: null,
+        paletteDrops: new WeakSet(),
         firstEdit: null,
         settledTop: null,
+    };
+
+    const reconcileAfterPlacement = () => {
+        const isCurrent = artifactCompilerOwner?.watchProject?.();
+        setTimeout(() => {
+            if (isCurrent && !isCurrent()) return;
+            void artifactCompilerOwner?.reconcileMaterialized?.({ afterPlacement: true });
+        }, 0);
     };
 
     const noteOwnerFirstEdit = () => {
@@ -186,13 +196,24 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
         }, delay);
     };
     const markOwnerCode = (code) => {
-        if (!code || ownerNormalizer.applying || ownerNormalizerLoading()) return;
+        if (!code || ownerNormalizerLoading()) return;
+        if (ownerNormalizer.applying) return;
         const functionId = ownerNormalizer.codeFunctions.get(code);
         if (functionId) ownerNormalizer.functions.add(functionId);
         else if (code.object?.id) ownerNormalizer.objects.add(String(code.object.id));
         else return;
         noteOwnerFirstEdit();
         scheduleOwnerNormalize();
+    };
+    const notePaletteDrop = (type) => {
+        const workspace = globalThis.Entry?.getMainWS?.();
+        const board = workspace?.selectedBoard || workspace?.board;
+        const view = board?.dragBlock;
+        const block = view?.block;
+        if (!view?.dragInstance?.isNew || block?.type !== type || block.getCode?.() !== board.code) return;
+
+        ownerNormalizer.paletteDrops.add(block);
+        markOwnerCode(board.code);
     };
     const listenOwnerCodes = () => {
         const Entry = globalThis.Entry;
@@ -216,6 +237,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
     };
 
     const resetOwnerNormalizer = () => {
+        clearTimeout(ownerNormalizer.timer);
+        ownerNormalizer.paletteDrops = new WeakSet();
         ownerNormalizer.objects.clear();
         ownerNormalizer.functions.clear();
         ownerNormalizer.added.clear();
@@ -308,7 +331,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
         return { plans, objects: targets };
     };
 
-    const applyOwnerFixes = async (plans, states, kinds, added) => {
+    const prepareOwnerChanges = (plans, kinds) => {
         const Entry = globalThis.Entry;
         const touched = [];
         const destroy = plans.flatMap((plan) =>
@@ -351,8 +374,15 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
             }
             if (plan.calls.length) plan.code?.changeEvent?.notify?.();
         }
+        return { touched, destroy, serviceError };
+    };
+    const applyOwnerFixes = async (plans, states, kinds, added, drops, isCurrent, record) => {
+        const Entry = globalThis.Entry;
+        const prepared = record(() => prepareOwnerChanges(plans, kinds));
+        const { touched, destroy } = prepared;
         const outcomes = [];
         for (const state of states) {
+            if (!isCurrent()) return null;
             const own = new Set(objectCallKinds([state]).publicSet);
             const mine = touched.filter(
                 (item) => own.has(item.publicType) && item.block.type === item.publicType,
@@ -370,7 +400,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
                 func: item.plan.func,
             }));
             try {
-                await healUnboundFunctionBlocks(state, owners, items);
+                await healUnboundFunctionBlocks(state, owners, items, false, record);
             } catch (error) {
                 state.lastFirstUseOutcome = String(error?.message || error);
             }
@@ -379,12 +409,20 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
 
         const rebindObjects = [...new Set([...destroy.map((item) => item.objectId), ...added])];
         for (const state of states) {
+            if (!isCurrent()) return null;
             if (!rebindObjects.length || !serviceBindsEveryObject(state.plan?.projectService)) continue;
             try {
-                await bindEveryObjectTargets(state, rebindObjects);
+                await bindEveryObjectTargets(state, rebindObjects, record);
             } catch {}
         }
 
+        if (artifactCompilerOwner?.blockDragActive?.())
+            await artifactCompilerOwner.waitForBlockDrop(isCurrent);
+        if (!isCurrent() || Entry.stateManager?.redoStack_?.length) return null;
+        return record(() => finishOwnerChanges(prepared, outcomes, drops));
+    };
+    const finishOwnerChanges = ({ touched, destroy, serviceError }, outcomes, drops) => {
+        const Entry = globalThis.Entry;
         const present = (item) => item.plan.code?.findById?.(String(item.block.id)) === item.block;
         const unbound = touched.filter(
             (item) => present(item) && !Entry.variableContainer.getFunction(String(item.block.type).slice(5)),
@@ -400,17 +438,16 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
         }
 
         const fresh = unbound.filter((item) => item.type === item.publicType);
-        const drag = ownerNormalizer.paletteDrag;
         const workspace = Entry.getMainWS?.();
+        const board = workspace?.selectedBoard || workspace?.board;
         let removed = 0;
         for (const item of fresh) {
-            const code = item.block.getCode?.();
-            if (code !== workspace?.board?.code && code !== workspace?.overlayBoard?.code) continue;
             if (
-                !drag ||
-                drag.type !== item.type ||
-                Date.now() - drag.at > 10000 ||
-                drag.before.has(String(item.block.id))
+                !drops.has(item.block) ||
+                item.block.type !== item.type ||
+                !board?.code ||
+                item.plan.code !== board.code ||
+                !present(item)
             )
                 continue;
             try {
@@ -425,11 +462,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
                 ) || 'FIRST_USE_PREPARE_FAILED';
             Entry.toast?.warning?.('EntryRoot 플러그인', `플러그인 블록을 꺼내지 못했습니다 (${reason}).`);
         }
-        if (outcomes.includes('CREATED')) {
-            setTimeout(() => {
-                void globalThis[Symbol.for('entryroot.artifact-compiler/1')]?.reconcileMaterialized?.();
-            }, 0);
-        }
+        if (outcomes.includes('CREATED')) reconcileAfterPlacement();
         return {
             touched: touched.length,
             restored: restored.length,
@@ -450,9 +483,16 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
         let start = first >= 0 && first < historyLength ? first : historyLength - 1;
         while (start > 0 && stack[start].isPass === true) start -= 1;
         const unit = stack.slice(start, historyLength);
-        const destroyType = globalThis.Entry?.STATIC?.COMMAND_TYPES?.destroyBlock;
+        const types = globalThis.Entry?.STATIC?.COMMAND_TYPES;
+
+        const palette =
+            types?.addThreadFromBlockMenu != null &&
+            unit.some((state) => state.message === types.addThreadFromBlockMenu);
         const edits = generated.filter(
-            (state) => state.message === OBJECT_OWNER_REBIND_COMMAND || state.message === destroyType,
+            (state) =>
+                state.message === OBJECT_OWNER_REBIND_COMMAND ||
+                state.message === types?.destroyBlock ||
+                (palette && state.message === PROJECT_SERVICE_ADD_COMMAND),
         );
         const ordered = [...generated.filter((state) => !edits.includes(state)), ...unit, ...edits];
         ordered.forEach((state, index) => {
@@ -460,8 +500,47 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
         });
         stack.splice(start, stack.length - start, ...ordered);
     };
+
+    const ownerHistoryBatch = (stack, firstEdit) => {
+        const before = stack?.slice() || [];
+        const created = new Set();
+        const record = (operation) => {
+            const from = stack?.length;
+            ownerNormalizer.applying = true;
+            try {
+                return operation();
+            } finally {
+                ownerNormalizer.applying = false;
+                for (let i = from; i < stack?.length; i++) created.add(stack[i]);
+            }
+        };
+        const regroup = () => {
+            if (
+                !before.length ||
+                !created.size ||
+                globalThis.Entry.stateManager?.undoStack_ !== stack ||
+                !before.every((state, index) => stack[index] === state)
+            )
+                return;
+            const pending = stack.slice(before.length);
+            const own = pending.filter((state) => created.has(state));
+            if (!own.length) return;
+            const grouped = before.concat(own);
+            regroupOwnerHistory(grouped, before.length, firstEdit);
+            grouped.forEach((state, index) => {
+                stack[index] = state;
+            });
+            let at = grouped.length;
+            for (const state of pending) if (!created.has(state)) stack[at++] = state;
+        };
+        return { record, regroup };
+    };
     const normalizeObjectOwners = async () => {
         const Entry = globalThis.Entry;
+        if (artifactCompilerOwner?.blockDragActive?.()) {
+            scheduleOwnerNormalize();
+            return;
+        }
         const checker = globalThis[Symbol.for('entryroot.block-data.state-invariants/1')];
         const states = pendingPackageStates();
 
@@ -490,6 +569,9 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
         const dirtyObjects = take(ownerNormalizer.objects);
         const dirtyFunctions = take(ownerNormalizer.functions);
         const added = take(ownerNormalizer.added);
+        const drops = ownerNormalizer.paletteDrops;
+        ownerNormalizer.paletteDrops = new WeakSet();
+        const isCurrent = artifactCompilerOwner?.watchProject?.() || (() => Entry === globalThis.Entry);
         const firstEdit = ownerNormalizer.firstEdit;
         if (!dirtyObjects.length && !dirtyFunctions.length) {
             settleOwnerHistory();
@@ -518,20 +600,23 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
                 };
                 return;
             }
-            const stack = Entry.stateManager?.undoStack_;
-            const historyLength = Array.isArray(stack) ? stack.length : 0;
-            let applied;
-            ownerNormalizer.applying = true;
+            const batch = ownerHistoryBatch(Entry.stateManager?.undoStack_, firstEdit);
+            settleOwnerHistory();
+            const cells = ownerNormalizer.pendingCells.splice(0);
+            const applied = await applyOwnerFixes(
+                plans,
+                states,
+                kinds,
+                added,
+                drops,
+                isCurrent,
+                batch.record,
+            );
+            if (!applied || !isCurrent()) return;
             try {
-                applied = await applyOwnerFixes(plans, states, kinds, added);
-                try {
-                    restoreImportedCells(ownerNormalizer.pendingCells.splice(0));
-                } catch {}
-            } finally {
-                ownerNormalizer.applying = false;
-            }
-            if (Array.isArray(stack) && historyLength > 0)
-                regroupOwnerHistory(stack, historyLength, firstEdit);
+                batch.record(() => restoreImportedCells(cells));
+            } catch {}
+            batch.regroup();
             const context = invariantContext();
             const remaining = [...new Set(plans.map((plan) => plan.object))].flatMap((object) =>
                 checker
@@ -569,7 +654,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
                 ms: performance.now() - started,
             };
         } finally {
-            settleOwnerHistory();
+            if (isCurrent() && !ownerNormalizer.objects.size && !ownerNormalizer.functions.size)
+                settleOwnerHistory();
             ownerNormalizer.running = false;
             ownerNormalizer.runs += 1;
         }
@@ -605,5 +691,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('owner-normaliz
         markOwnerObjectAdded,
         resetOwnerNormalizer,
         ensureOwnerNormalizer,
+        notePaletteDrop,
+        reconcileAfterPlacement,
     };
 });

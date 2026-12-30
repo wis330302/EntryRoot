@@ -2,6 +2,7 @@
 
 globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('dependencies', (bindings, link) => {
     const {
+        artifactCompilerOwner,
         request,
         JSON,
         codeText,
@@ -77,7 +78,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('dependencies',
         } = ports);
     });
 
-    const rebindLazyImports = (packageState) => {
+    const rebindLazyImports = (packageState, groupWithPrevious = false) => {
         const Entry = globalThis.Entry;
         if (!LAZY_OPTIONAL_IMPORTS || packageState.active || Entry.engine?.isState?.('run'))
             return 'NO_CHANGE';
@@ -183,8 +184,6 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('dependencies',
             return 'FAILED';
         const historyBefore = Entry.stateManager.getUndoStack();
         const redoBefore = Entry.stateManager.redoStack_.slice();
-        const groupWithPrevious =
-            globalThis.Entry?.playground?.blockMenu?.__entryRootLazyRebindGroup === true;
         packageState.active = true;
         try {
             if (addStates.length) {
@@ -235,17 +234,29 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('dependencies',
         );
         if (!waiting || menu.__entryRootLazyRebindQueued) return;
         menu.__entryRootLazyRebindQueued = true;
-        const historyLength = Entry.stateManager.getUndoStack().length;
+        const history = new Set(Entry.stateManager.getUndoStack());
+        const isCurrent = artifactCompilerOwner?.watchProject?.() || (() => Entry === globalThis.Entry);
         setTimeout(async () => {
-            menu.__entryRootLazyRebindQueued = false;
-
-            menu.__entryRootLazyRebindGroup =
-                Entry.stateManager.getUndoStack().length === historyLength &&
-                !Entry.stateManager.redoStack_.length;
             try {
-                await schedule(() => presentCategories(request.packages, request.archives));
-            } catch {}
-            menu.__entryRootLazyRebindGroup = false;
+                await schedule(async () => {
+                    if (artifactCompilerOwner?.blockDragActive?.())
+                        await artifactCompilerOwner.waitForBlockDrop(isCurrent);
+                    if (
+                        !isCurrent() ||
+                        Entry.playground?.blockMenu !== menu ||
+                        Entry.stateManager.redoStack_.length ||
+                        !providerPrefixPresent(providerPrefix)
+                    )
+                        return;
+                    await presentCategories(request.packages, request.archives, {
+                        placementHistory: history,
+                    });
+                });
+            } catch (error) {
+                console.warn('EntryRoot', error?.message || 'ENTRY_LAZY_IMPORT_REBIND_FAILED');
+            } finally {
+                menu.__entryRootLazyRebindQueued = false;
+            }
         }, 0);
     };
 
@@ -310,7 +321,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('dependencies',
         }
     };
 
-    const bindEveryObjectTargets = async (packageState, objectIds) => {
+    const bindEveryObjectTargets = async (packageState, objectIds, record = (operation) => operation()) => {
+        const isCurrent = artifactCompilerOwner?.watchProject?.();
         const Entry = globalThis.Entry;
         const service = packageState.plan?.projectService;
         if (
@@ -346,12 +358,20 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('dependencies',
             return 'FAILED';
         }
 
+        if (artifactCompilerOwner?.blockDragActive?.())
+            await artifactCompilerOwner.waitForBlockDrop(isCurrent);
         if (
+            (isCurrent && !isCurrent()) ||
             packageState.active ||
             Entry.engine?.isState?.('run') ||
-            objects.some((object) => !Entry.container.getObject(object.id))
+            Entry.stateManager?.redoStack_?.length ||
+            objects.some((object) => Entry.container.getObject(object.id) !== object)
         )
             return 'NO_CHANGE';
+        return record(() => finishEveryObjectTargets(packageState, blockType, bindings));
+    };
+    const finishEveryObjectTargets = (packageState, blockType, bindings) => {
+        const Entry = globalThis.Entry;
         for (const binding of bindings) packageState.objectBindings.set(binding.objectId, binding);
         const use = prepareObjectFirstUse(packageState, blockType, blockType, bindings);
         if (!use) {
@@ -621,12 +641,34 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('dependencies',
         }
     };
     const cleanupHistoryOwners = new WeakMap();
+
+    const queueLifecycleChange = (packageState, field, trigger, apply) => {
+        if (packageState[field] || packageState.active) return;
+        const Entry = globalThis.Entry;
+        const isCurrent = artifactCompilerOwner?.watchProject?.() || (() => globalThis.Entry === Entry);
+        packageState[field] = true;
+        setTimeout(async () => {
+            try {
+                if (artifactCompilerOwner?.blockDragActive?.())
+                    await artifactCompilerOwner.waitForBlockDrop(isCurrent);
+                if (
+                    !isCurrent() ||
+                    packageState.active ||
+                    Entry.stateManager?.redoStack_?.length ||
+                    Entry.stateManager?.isRestoring?.() ||
+                    Entry.engine?.isState?.('run')
+                )
+                    return;
+                const stack = Entry.stateManager?.getUndoStack?.() || [];
+                if (trigger && !stack.includes(trigger)) return;
+                apply(stack);
+            } finally {
+                packageState[field] = false;
+            }
+        }, 0);
+    };
     const queuePackageCleanup = (packageState, historyBefore, trigger) => {
-        if (packageState.cleanupQueued || packageState.active) return;
-        packageState.cleanupQueued = true;
-        setTimeout(() => {
-            packageState.cleanupQueued = false;
-            const stack = globalThis.Entry?.stateManager?.getUndoStack?.() || [];
+        queueLifecycleChange(packageState, 'cleanupQueued', trigger, (stack) => {
             const groupWithPrevious = Boolean(
                 trigger &&
                 historyBefore.at(-1) === trigger &&
@@ -644,14 +686,10 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('dependencies',
                     for (const state of after.slice(stack.length)) cleanupHistoryOwners.set(state, trigger);
                 }
             }
-        }, 0);
+        });
     };
     const queueProjectServiceRestore = (packageState, historyBefore, trigger) => {
-        if (packageState.serviceRestoreQueued || packageState.active) return;
-        packageState.serviceRestoreQueued = true;
-        setTimeout(() => {
-            packageState.serviceRestoreQueued = false;
-            const stack = globalThis.Entry?.stateManager?.getUndoStack?.() || [];
+        queueLifecycleChange(packageState, 'serviceRestoreQueued', trigger, (stack) => {
             const groupWithPrevious = Boolean(
                 trigger &&
                 historyBefore.at(-1) === trigger &&
@@ -659,7 +697,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('dependencies',
                 historyBefore.every((state, index) => stack[index] === state),
             );
             restoreMissingProjectService(packageState, groupWithPrevious);
-        }, 0);
+        });
     };
 
     return {

@@ -254,7 +254,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('project-owners
         if (!lookupSourceHashes.has(fn)) lookupSourceHashes.set(fn, saveTextSourceHash(fn));
         return lookupSourceHashes.get(fn);
     };
-    const stateLookup = (container) => {
+    const nativeStateReaders = (container) => {
         const prototype = container && Object.getPrototypeOf(container);
         for (const [name, hash] of Object.entries(STATE_LOOKUP_SOURCES)) {
             if (
@@ -264,10 +264,232 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('project-owners
                 typeof container[name] !== 'function' ||
                 lookupSourceHash(container[name]) !== hash
             )
-                return null;
+                return false;
         }
-        if (!Array.isArray(container.variables_) || !Array.isArray(container.lists_)) return null;
+        return Array.isArray(container.variables_) && Array.isArray(container.lists_);
+    };
+    const stateLookup = (container) => {
+        if (!nativeStateReaders(container)) return null;
         return { variables: firstById(container.variables_), lists: firstById(container.lists_) };
+    };
+
+    const findState = (rows, id) => {
+        for (let i = 0, end = rows.length; i < end; i += 1) {
+            const item = rows[i];
+            if (item?.id_ === id) return item;
+        }
+    };
+    const beginStateReads = (container) => {
+        if (!nativeStateReaders(container) || !Object.isExtensible(container)) return null;
+        const variable = container.getVariable,
+            list = container.getList;
+        function getVariable(id, entity = {}) {
+            if (this !== container || typeof id !== 'string' || !Array.isArray(this.variables_)) {
+                return Reflect.apply(variable, this, arguments);
+            }
+            const item = findState(this.variables_, id);
+            if (!entity.isClone || !item.object_) return item;
+            const local = entity.variables;
+            return Array.isArray(local) ? findState(local, id) : Reflect.apply(variable, this, arguments);
+        }
+        function getList(id, entity = {}) {
+            if (this !== container || typeof id !== 'string' || !Array.isArray(this.lists_)) {
+                return Reflect.apply(list, this, arguments);
+            }
+            const { isClone, lists } = entity;
+            const item = findState(this.lists_, id);
+            if (!isClone || !item.object_) return item;
+            return Array.isArray(lists) ? findState(lists, id) : Reflect.apply(list, this, arguments);
+        }
+        Object.defineProperties(container, {
+            getVariable: { value: getVariable, configurable: true, writable: true },
+            getList: { value: getList, configurable: true, writable: true },
+        });
+        return () => {
+            if (container.getVariable === getVariable) delete container.getVariable;
+            if (container.getList === getList) delete container.getList;
+        };
+    };
+    const knownReader = (fn, hash) => typeof fn === 'function' && lookupSourceHash(fn) === hash;
+
+    const messageMiss = (Entry, raise) => {
+        const events = Entry.Code?.prototype?.getEventMap;
+        const pointer = Entry.Block?.prototype?.pointer;
+        const threadPointer = Entry.Thread?.prototype?.pointer;
+        if (
+            !knownReader(raise?.__entryRootSignalSource || raise, '3324971d') ||
+            !knownReader(events, '22f90d03') ||
+            !knownReader(pointer, '8d100e1') ||
+            !knownReader(threadPointer, '79ee98c5')
+        )
+            return null;
+        return (code, value) => {
+            if (typeof value !== 'string' || code.getEventMap !== events) return false;
+            const hats = events.call(code, 'when_message_cast');
+            if (!Array.isArray(hats)) return false;
+            for (let i = 0; i < hats.length; i += 1) {
+                const hat = hats[i];
+                if (
+                    hat?.pointer !== pointer ||
+                    hat.thread?.pointer !== threadPointer ||
+                    !Array.isArray(hat.params) ||
+                    hat.params.indexOf(value) !== -1
+                )
+                    return false;
+            }
+            return true;
+        };
+    };
+
+    const INPUT_READERS = {
+        get_variable: '61c77cef',
+        get_func_variable: '4bd982ef',
+        value_of_index_from_list: '67e9eba6',
+        boolean_basic_operator: 'eb2e96a7',
+        boolean_and_or: '1e1ae9d',
+        calc_basic: 'fbfe7af4',
+        calc_operation: '3732257d',
+        quotient_and_mod: 'a7cd254c',
+    };
+    const beginInputReads = (Entry, project) => {
+        const Scope = Entry.Scope,
+            Block = Entry.Block;
+        const proto = Scope?.prototype;
+        const text = Entry.block?.text,
+            number = Entry.block?.number;
+        const getParams = proto?.getParams,
+            run = proto?.run,
+            field = proto?.getField;
+        const index = proto?._getParamIndex,
+            filter = proto?.filterReservedKeywords;
+        const schema = Block?.prototype?.getSchema;
+        if (
+            !knownReader(getParams, '46b5ad9b') ||
+            !knownReader(run, '288ba83b') ||
+            !knownReader(field, 'b0e38c3') ||
+            !knownReader(index, 'e0edab50') ||
+            !knownReader(filter, 'e6d5fad4') ||
+            !knownReader(schema, 'f2f12a00') ||
+            !knownReader(text?.func, 'cf4c7b3e') ||
+            !knownReader(number?.func, '7c3ecbf3') ||
+            !knownReader(Scope, 'a6de58e3') ||
+            !knownReader(proto.getValue, '8f9b403b') ||
+            !knownReader(proto.getValues, '23261051') ||
+            !knownReader(proto.getNumberValue, '4c267d10') ||
+            !Object.getOwnPropertyDescriptor(proto, 'getParams')?.writable
+        )
+            return null;
+        const readers = new Map([
+            [text, text.func],
+            [number, number.func],
+        ]);
+        for (const [key, hash] of Object.entries(INPUT_READERS)) {
+            const kind = Entry.block[key];
+            if (knownReader(kind?.func, hash)) readers.set(kind, kind.func);
+        }
+
+        const models = new WeakSet();
+        const nativeKey = (block, key) => {
+            const prop = Object.getOwnPropertyDescriptor(block, key);
+            return prop?.configurable === false && knownReader(prop.get, '4c034c4a');
+        };
+        const model = (block) => {
+            if (models.has(block)) return block.data;
+            if (block.getSchema !== schema || !nativeKey(block, 'params') || !nativeKey(block, 'type'))
+                return block;
+            models.add(block);
+            return block.data;
+        };
+        const plain = (array) =>
+            Array.isArray(array) && array.constructor === Array && array.map === Array.prototype.map;
+        class InputScope extends Scope {
+            constructor(block, data, kind, executor) {
+                super(null, executor);
+                this.block = block;
+                this.type = data.type;
+                this._schema = kind;
+            }
+            getField(key) {
+                return this.filterReservedKeywords(this.block.data.params[this._schema.paramsKeyMap[key]]);
+            }
+            getValue(key) {
+                return this.values[this._schema.paramsKeyMap[key]];
+            }
+        }
+        const inputs = (scope, params) => {
+            const length = params.length;
+            const values = new Array(length);
+            for (let i = 0; i < length; i += 1) {
+                if (!(i in params)) continue;
+                const param = params[i];
+                if (!(param instanceof Block)) {
+                    values[i] = scope.filterReservedKeywords(param);
+                    continue;
+                }
+                const kind = param._schema,
+                    fn = kind?.func;
+                const data = model(param);
+                if (
+                    data !== param &&
+                    param.getSchema === schema &&
+                    fn &&
+                    readers.get(kind) === fn &&
+                    Entry.block[data.type] === kind &&
+                    plain(data.params)
+                ) {
+                    const fields = data.params;
+                    if (kind === text || kind === number) {
+                        const raw = fields.length === 1 ? fields[0] : undefined;
+                        if (
+                            (kind === text ? kind.paramsKeyMap?.NAME : kind.paramsKeyMap?.NUM) === 0 &&
+                            (typeof raw === 'string' || typeof raw === 'number')
+                        ) {
+                            values[i] = filter.call(scope, raw);
+                            continue;
+                        }
+                    } else {
+                        const child = new InputScope(param, data, kind, scope.executor);
+                        const args = inputs(child, fields);
+                        if (kind.func === fn && !args.some(isPromise)) {
+                            child.values = args;
+                            values[i] = fn.call(child, scope.entity, child);
+                        } else {
+                            const next = new Scope(param, scope.executor);
+                            next.getParams = function () {
+                                delete this.getParams;
+                                return args;
+                            };
+                            values[i] = run.call(next, scope.entity, true);
+                        }
+                        continue;
+                    }
+                }
+                values[i] = new Entry.Scope(param, scope.executor).run(scope.entity, true);
+            }
+            return values;
+        };
+        const isPromise = (value) => value instanceof Promise;
+        function readInputs() {
+            if (
+                !project.has(this.executor?.code) ||
+                !(this.block instanceof Block) ||
+                Scope !== Entry.Scope ||
+                Block !== Entry.Block ||
+                proto.run !== run ||
+                proto.getField !== field ||
+                proto._getParamIndex !== index ||
+                proto.filterReservedKeywords !== filter ||
+                proto.getParams !== readInputs
+            ) {
+                return Reflect.apply(getParams, this, arguments);
+            }
+            const params = model(this.block).params;
+            return plain(params) ? inputs(this, params) : Reflect.apply(getParams, this, arguments);
+        }
+        proto.getParams = readInputs;
+        return () => {
+            if (proto.getParams === readInputs) proto.getParams = getParams;
+        };
     };
     const internalMessageModel = (menu, value) => {
         const id = modelId(value);
@@ -362,6 +584,9 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('project-owners
         internalFunctionModel,
         internalStateModel,
         stateLookup,
+        beginStateReads,
+        beginInputReads,
+        messageMiss,
         internalMessageModel,
         internalServiceObject,
         hiddenObject,

@@ -19,7 +19,6 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('palette-action
         destroyInternalServiceThreadView,
         applyPluginFunctionFacade,
         resolvePluginFunctionFacade,
-        expandSavedFormForEdit,
         capture,
         refreshPendingMenus,
         tableResource,
@@ -32,7 +31,9 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('palette-action
         serviceObjectMatches,
         prepareFirstUseObjectBindings,
         refreshLazyPackagePlan,
-        ownerNormalizer,
+        artifactCompilerOwner,
+        notePaletteDrop,
+        reconcileAfterPlacement,
         materializeFirstUse,
         finishFirstUse,
         discardPreparedObjectUse,
@@ -68,10 +69,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('palette-action
             )
                 return;
 
-            if (liveSavedForm()) {
-                void expandSavedFormForEdit();
-                return;
-            }
+            if (liveSavedForm()) return;
 
             packageState.lastFirstUseOutcome = null;
 
@@ -127,11 +125,15 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('palette-action
                 });
             }
             const point = (event) => event.touches?.[0] || event.changedTouches?.[0] || event;
-            const cleanup = () => {
+            const stopMove = () => {
                 document.removeEventListener('mousemove', move, true);
                 document.removeEventListener('touchmove', move, true);
-                document.removeEventListener('mouseup', end);
-                document.removeEventListener('touchend', end);
+            };
+            const cleanup = () => {
+                stopMove();
+                document.removeEventListener('mouseup', end, true);
+                document.removeEventListener('touchend', end, true);
+                document.removeEventListener('touchcancel', end, true);
                 window.removeEventListener('blur', end);
             };
             const move = (event) => {
@@ -164,16 +166,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('palette-action
                         event.stopImmediatePropagation();
                         return;
                     }
-                    const workspace = Entry.getMainWS?.();
-                    const boardBlocks = [workspace?.board?.code, workspace?.overlayBoard?.code].flatMap(
-                        (code) => code?.getBlockList?.(false, paletteBlockType) || [],
-                    );
-                    ownerNormalizer.paletteDrag = {
-                        type: paletteBlockType,
-                        at: Date.now(),
-                        before: new Set(boardBlocks.map((block) => String(block.id))),
-                    };
-                    cleanup();
+                    stopMove();
                     return;
                 }
                 use = materializeFirstUse(packageState, targetBlockType);
@@ -191,28 +184,33 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('palette-action
                             if (block.type === use.blockType) block.type = originalType;
                         }, 0);
                     }
-                    document.removeEventListener('mousemove', move);
-                    document.removeEventListener('touchmove', move);
+                    stopMove();
                 }
             };
-            const end = () => {
+            const isCurrent = artifactCompilerOwner?.watchProject?.() || (() => globalThis.Entry === Entry);
+            const end = (event) => {
                 cleanup();
+                if (!isCurrent()) return;
+                if (needsObjectBinding) {
+                    if (!failed && (event.type === 'mouseup' || event.type === 'touchend'))
+                        notePaletteDrop(paletteBlockType);
+                    return;
+                }
+                if (!use) return;
 
-                queueMicrotask(() => {
-                    if (needsObjectBinding) return;
+                setTimeout(async () => {
+                    if (artifactCompilerOwner?.blockDragActive?.())
+                        await artifactCompilerOwner.waitForBlockDrop(isCurrent);
+                    if (!isCurrent()) return;
                     finishFirstUse(use);
-                    if (use?.committed) {
-                        setTimeout(() => {
-                            const owner = globalThis[Symbol.for('entryroot.artifact-compiler/1')];
-                            void owner?.reconcileMaterialized?.();
-                        }, 0);
-                    }
-                });
+                    if (use.committed) reconcileAfterPlacement();
+                }, 0);
             };
             document.addEventListener('mousemove', move, true);
             document.addEventListener('touchmove', move, { capture: true, passive: false });
-            document.addEventListener('mouseup', end, { once: true });
-            document.addEventListener('touchend', end, { once: true });
+            document.addEventListener('mouseup', end, { capture: true, once: true });
+            document.addEventListener('touchend', end, { capture: true, once: true });
+            document.addEventListener('touchcancel', end, { capture: true, once: true });
             window.addEventListener('blur', end, { once: true });
         };
         Object.defineProperty(handler, '__entryRootFirstUseHandler', { value: true });
@@ -318,9 +316,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('palette-action
         if (!Entry.variableContainer.getFunction(use.blockType.slice(5))) {
             return fail(packageState.lastFirstUseOutcome || 'ADAPTER_CHOICE_COMMIT_FAILED');
         }
-        setTimeout(() => {
-            void globalThis[Symbol.for('entryroot.artifact-compiler/1')]?.reconcileMaterialized?.();
-        }, 0);
+        reconcileAfterPlacement();
         return true;
     };
 

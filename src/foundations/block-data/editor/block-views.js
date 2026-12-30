@@ -1,10 +1,24 @@
 'use strict';
 
 globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('block-views', (bindings, link) => {
-    const { JSON } = bindings;
-    let liveSavedForm, unreadSharedLists, projectReferencedIds;
+    const { artifactCompilerOwner, JSON } = bindings;
+    let liveSavedForm,
+        unreadSharedLists,
+        projectReferencedIds,
+        pluginMenu,
+        currentPresentationPlans,
+        internalFunctionModel,
+        hiddenObject;
     link((ports) => {
-        ({ liveSavedForm, unreadSharedLists, projectReferencedIds } = ports);
+        ({
+            liveSavedForm,
+            unreadSharedLists,
+            projectReferencedIds,
+            pluginMenu,
+            currentPresentationPlans,
+            internalFunctionModel,
+            hiddenObject,
+        } = ports);
     });
 
     const nativeAdapterDispatcherIdPattern = /^ers0d([0-9a-f]{24})[0-9a-f]{24}[0-9a-z]{4}$/;
@@ -119,7 +133,12 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('block-views', 
         return true;
     };
 
-    const yieldToBrowser = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const yieldToBrowser = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (artifactCompilerOwner?.blockDragActive?.() && !(await artifactCompilerOwner.waitForBlockDrop())) {
+            throw new Error('PRESENTATION_PROJECT_CHANGED');
+        }
+    };
 
     const deferListRedraw = () => {
         const container = globalThis.Entry?.variableContainer;
@@ -247,14 +266,16 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('block-views', 
     const projectFlowChoiceSlices = async (previousTargets, nextTargets, yieldAfterTypeChange) => {
         const Entry = globalThis.Entry;
         const retained = new Set(nextTargets.keys());
-        const frames = globalThis[Symbol.for('entryroot.block-data.visible-frame/1')];
+
+        const menu = pluginMenu();
+        const plans = currentPresentationPlans(menu);
         const scripts = [
             ...(Entry?.container?.getAllObjects?.() || []).map((object, index) => ({
-                code: frames?.isLiveDrawer?.(object) ? null : object?.script,
+                code: hiddenObject(menu, object, plans) ? null : object?.script,
                 key: `object:${object?.id || index}`,
             })),
             ...Object.values(Entry?.variableContainer?.functions_ || {}).map((model, index) => ({
-                code: frames?.isLiveFrameFunction?.(model) ? null : model?.content,
+                code: internalFunctionModel(menu, model) ? null : model?.content,
                 key: `function:${model?.id || index}`,
             })),
         ].filter((item) => item.code);

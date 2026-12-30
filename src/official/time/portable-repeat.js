@@ -4,7 +4,7 @@
 (() => {
     const provider = globalThis[Symbol.for('entryroot.flow-repeat/1')];
     if (!provider) return;
-    const { pairKey, signalTime, signalPlan, liveProject } = provider.analysis;
+    const { pairKey, signalTime, liveSignalPlan } = provider.analysis;
 
     const pendingSignals = new WeakMap();
     function trackWait(executor) {
@@ -43,8 +43,8 @@
         resetSignals();
         Entry.addEventListener('beforeStop', resetSignals);
         // 순정 실행기가 고른 수신자와 대기 관계를 유지한다. 복제본을 다시 찾거나 신호를 재발송하지 않는다.
-        code.raiseEvent = function (event, entity, ...args) {
-            const result = Reflect.apply(raise, this, [event, entity, ...args]);
+        code.raiseEvent = function (event, entity, value) {
+            const result = Reflect.apply(raise, this, arguments);
             if (
                 !result?.length ||
                 event === 'funcDef' ||
@@ -53,7 +53,7 @@
                 !Entry.variableContainer?.messages_?.length
             )
                 return result;
-            if (event === 'when_message_cast') synchronize?.(args[0], entity, result);
+            if (event === 'when_message_cast') synchronize?.(value, entity, result);
             if (!plan) {
                 const vc = Entry.variableContainer;
                 const active =
@@ -61,7 +61,7 @@
                         ? vc.getList?.(conf.scaleEntryId)
                         : vc.getVariable?.(conf.scaleEntryId);
                 if (!active) return result;
-                plan = signalPlan(liveProject(Entry), choices, conf);
+                plan = liveSignalPlan(Entry, choices, conf);
             }
             if (!plan.receivers.size && !plan.senders.size) return result;
             for (const e of result) {
@@ -89,6 +89,7 @@
             }
             return result;
         };
+        Object.defineProperty(code.raiseEvent, '__entryRootSignalSource', { value: raise });
     }
 
     provider.attach({ pendingSignals, connectSignals, installStored });

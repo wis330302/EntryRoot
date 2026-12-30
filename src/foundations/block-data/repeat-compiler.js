@@ -142,6 +142,35 @@
         );
     };
 
+    const signalNodes = (root, choices, conf, replay) => {
+        const nodes = [];
+        const walk = (b) => {
+            if (!b || typeof b !== 'object') return;
+            if (Array.isArray(b)) return b.forEach(walk);
+            if (typeof b.getBlocks === 'function') return walk(b.getBlocks());
+            const type = b.type;
+            const c = choices.get(type);
+            const timed =
+                c?.capability === capability &&
+                b.params?.[c.modeIndex] === 'scaled' &&
+                !replay?.alreadyOpen?.get(type)?.has(b.id);
+            const control = signalField(b, conf);
+            const call = type?.startsWith('func_') ? type.slice(5) : null;
+            const message = type === 'message_cast' || type === 'message_cast_wait' ? slot(b, 'VALUE') : null;
+            if (timed || control || call || message) {
+                nodes.push({ timed, control, call, message, wait: type === 'message_cast_wait', id: b.id });
+            }
+            walk(b.params);
+            if (type === '_if' || type === 'if_else') {
+                const test = slot(b, 'BOOL')?.type;
+                if (test === 'True' || test === 'False') return walk(b.statements?.[test === 'True' ? 0 : 1]);
+            }
+            walk(b.statements);
+        };
+        walk(root);
+        return nodes;
+    };
+
     function signalPlan(project, choices, conf, replay) {
         const records = [],
             selected = new Set(),
@@ -162,6 +191,7 @@
         }
         const functions = new Map(project.functions.map((f) => [f.id, f]));
         const definitions = new Map();
+        const signals = new Map();
         for (const o of entries) {
             const scene = o.scene?.id ?? o.scene ?? '';
             const channel = (id) => scene + '\u0000' + id;
@@ -178,39 +208,26 @@
                     timed: false,
                     control: false,
                 };
-                const visit = (b) => {
-                    if (!b || typeof b !== 'object') return;
-                    if (Array.isArray(b)) return b.forEach(visit);
-                    const c = choices.get(b.type);
-                    if (
-                        c?.capability === capability &&
-                        b.params?.[c.modeIndex] === 'scaled' &&
-                        !replay?.alreadyOpen?.get(b.type)?.has(b.id)
-                    )
-                        r.timed = true;
-                    if (b.type === 'message_cast' || b.type === 'message_cast_wait') {
-                        const id = slot(b, 'VALUE');
-                        if (id) r.sends.add(channel(id));
-                        if (id && b.type === 'message_cast_wait') r.sync.set(b.id, channel(id));
-                    }
-                    if (!r.control && signalField(b, conf)) r.control = true;
-                    if (b.type?.startsWith('func_')) {
-                        const id = b.type.slice(5);
-                        if (!r.calls.has(id) && functions.has(id)) {
-                            r.calls.add(id);
-                            if (!definitions.has(id)) definitions.set(id, parse(functions.get(id).content));
-                            visit(definitions.get(id));
+                const visit = (nodes) => {
+                    for (const node of nodes) {
+                        if (node.timed) r.timed = true;
+                        if (node.message) {
+                            r.sends.add(channel(node.message));
+                            if (node.wait) r.sync.set(node.id, channel(node.message));
                         }
+                        if (node.control) r.control = true;
+                        const id = node.call;
+                        if (!id || r.calls.has(id) || !functions.has(id)) continue;
+                        r.calls.add(id);
+                        if (!signals.has(id)) {
+                            const body = parse(functions.get(id).content);
+                            definitions.set(id, body);
+                            signals.set(id, signalNodes(body, choices, conf, replay));
+                        }
+                        visit(signals.get(id));
                     }
-                    visit(b.params);
-                    if (b.type === '_if' || b.type === 'if_else') {
-                        const test = slot(b, 'BOOL')?.type;
-                        if (test === 'True' || test === 'False')
-                            return visit(b.statements?.[test === 'True' ? 0 : 1]);
-                    }
-                    visit(b.statements);
                 };
-                visit(t);
+                visit(signalNodes(t, choices, conf, replay));
                 if (r.timed) {
                     if (r.id) selected.add(r.id);
                     for (const id of r.sends) selected.add(id);
@@ -262,6 +279,7 @@
         const delayed = (b) => {
             if (!b || typeof b !== 'object') return false;
             if (Array.isArray(b)) return b.some(delayed);
+            if (typeof b.getBlocks === 'function') return delayed(b.getBlocks());
             const type = choices.get(b.type)?.nativeBlock || b.type;
             return (
                 yields(type) ||
@@ -793,6 +811,7 @@
         const scan = (value, out, callee) => {
             if (!value || typeof value !== 'object') return true;
             if (Array.isArray(value)) return value.every((x) => scan(x, out, callee));
+            if (typeof value.getBlocks === 'function') return scan(value.getBlocks(), out, callee);
             const type = choices.get(value.type)?.nativeBlock || value.type;
             if (typeof type !== 'string') return false;
             if (type === 'get_variable') out.reads.add(slot(value, 'VARIABLE'));
@@ -2764,19 +2783,28 @@
         return { body: body.slice(0, -1), fields };
     }
     let runtime;
-    const liveProject = (Entry) => ({
+
+    const liveThreads = (code) => {
+        const rows = code.getThreads?.();
+        return Array.isArray(rows) && rows.every((row) => typeof row?.getBlocks === 'function')
+            ? rows.map((row) => row.getBlocks())
+            : code.toJSON();
+    };
+    const liveProject = (Entry, read = (code) => code.toJSON()) => ({
         objects: (Entry.container.getAllObjects?.() || Entry.container.getCurrentObjects()).map((o) => ({
             id: o.id,
             scene: o.scene?.id ?? o.scene,
-            script: o.script.toJSON(),
+            script: read(o.script),
         })),
         functions: Object.entries(Entry.variableContainer.functions_ || {}).map(([id, f]) => ({
             id,
             get content() {
-                return f.content.toJSON();
+                return read(f.content);
             },
         })),
     });
+    const liveSignalPlan = (Entry, choices, conf) =>
+        signalPlan(liveProject(Entry, liveThreads), choices, conf);
 
     function live({ choices, stateValue, frameCalc, frameScope, repeatConditionAllows }) {
         const Entry = globalThis.Entry;
@@ -2831,7 +2859,7 @@
                     },
                     lookupFunction(id) {
                         const content = Entry.variableContainer?.getFunction?.(id)?.content;
-                        return content?.toJSON ? { content: content.toJSON() } : null;
+                        return content?.toJSON ? { content: liveThreads(content) } : null;
                     },
                 },
                 choices,
@@ -3132,6 +3160,7 @@
                 contactPlans,
                 inspect,
                 liveProject,
+                liveSignalPlan,
             }),
             attach(adapter) {
                 runtime ??= adapter;

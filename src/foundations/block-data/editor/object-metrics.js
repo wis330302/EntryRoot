@@ -6,6 +6,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('object-metrics
         canonical,
         jsonClone,
         liveSavedForm,
+        metricFunctionText,
         instantiateObjectPlan,
         lowerPlanObjectScope,
         lowerPlan,
@@ -42,8 +43,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('object-metrics
         type: func.type,
         useLocalVariables: Boolean(func.useLocalVariables),
         localVariables: jsonClone(func.localVariables || []),
-        content:
-            typeof func.content === 'string' ? func.content : JSON.stringify(func.content?.toJSON?.() || []),
+        content: metricFunctionText(func),
     });
     const projectAliases = (packageState, maps, object, functions) => {
         const prefix = `ers0g${packageState.plan.package.admittedDigest.slice(0, 24)}`;
@@ -728,7 +728,11 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('object-metrics
         return out;
     };
     const sameFunctionBehavior = (left, right) => {
-        if (canonical(left) === canonical(right)) return true;
+        if (left.content === right.content) {
+            const { content: leftBody, ...leftFields } = left;
+            const { content: rightBody, ...rightFields } = right;
+            return canonical(leftFields) === canonical(rightFields);
+        }
         try {
             return (
                 canonical({ ...left, content: withoutBlockIds(JSON.parse(left.content)) }) ===

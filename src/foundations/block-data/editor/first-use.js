@@ -98,7 +98,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('first-use', (b
         };
     };
 
-    const countBlockType = (projectCanonical, blockType) => {
+    const countBlockType = (projectCanonical, blockType, ownFunctionIds) => {
         const visit = (value) => {
             if (!value) return 0;
             if (typeof value === 'string') {
@@ -120,7 +120,14 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('first-use', (b
             );
         };
         try {
-            return visit(JSON.parse(projectCanonical).objects);
+            const { objects, functions = [] } = JSON.parse(projectCanonical);
+            return (
+                visit(objects) +
+                functions.reduce(
+                    (total, item) => (ownFunctionIds.includes(item.id) ? total : total + visit(item.content)),
+                    0,
+                )
+            );
         } catch {
             return 0;
         }
@@ -276,6 +283,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('first-use', (b
         if (!missing.length && !missingState.length && !serviceBundle) {
             return { existing: true, blockType: targetBlockType };
         }
+        const expectedFunctionIds = activeModels.map((model) => model.id);
         const stateManager = Entry.stateManager;
         const historyBefore = stateManager.getUndoStack();
         const redoBefore = stateManager.redoStack_.slice();
@@ -300,7 +308,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('first-use', (b
             objectBinding,
             objectBindings: objectBinding ? [objectBinding] : [],
             blockType: targetBlockType,
-            beforeBlockCount: countBlockType(before.projectCanonical, targetBlockType),
+            beforeBlockCount: countBlockType(before.projectCanonical, targetBlockType, expectedFunctionIds),
             beforeProjectCanonical: before.projectCanonical,
             historyBefore,
             redoBefore,
@@ -308,7 +316,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('first-use', (b
             missingState,
             functions: availableFunctions,
             serviceBundle,
-            expectedFunctionIds: activeModels.map((model) => model.id),
+            expectedFunctionIds,
             expectedState: [...packageState.sharedStateItems, ...activeObjectState].map((item) => ({
                 id: item.entryId,
                 kind: item.kind,
@@ -401,7 +409,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('first-use', (b
         const stack = Entry.stateManager.getUndoStack();
         const placed =
             after.status === 'CAPTURED' &&
-            countBlockType(after.projectCanonical, use.blockType) > use.beforeBlockCount;
+            countBlockType(after.projectCanonical, use.blockType, use.expectedFunctionIds) >
+                use.beforeBlockCount;
         const prefixKept =
             stack.length > use.historyBefore.length &&
             use.historyBefore.every((state, index) => stack[index] === state);
