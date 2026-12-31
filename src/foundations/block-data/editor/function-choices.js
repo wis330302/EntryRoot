@@ -238,7 +238,9 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-choic
 
                 renderOptions(...args) {
                     if (!this._menuName && typeof this._menuGenerator === 'function') {
-                        const options = this._menuGenerator(this._block);
+                        const options = this._contents.entryRootNameOptions
+                            ? this._contents.entryRootNameOptions(this._block)
+                            : this._menuGenerator(this._block);
                         if (Array.isArray(options)) this._contents.options = options;
                     }
                     return super.renderOptions(...args);
@@ -494,6 +496,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-choic
                                 return item;
                             const collection = item.entryRootNameCollection;
                             const fixed = item.entryRootNameFixed || [];
+                            const currentName = (block) => block?.params?.[index]?.params?.[0];
                             return {
                                 ...(nativeObjectDropdown || {
                                     type: 'DropdownDynamic',
@@ -501,8 +504,13 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-choic
                                     fontSize: 10,
                                 }),
                                 type: 'EntryRootObject',
-                                menuName: (block) =>
-                                    nameOwner.options(collection, fixed, block?.params?.[index]?.params?.[0]),
+
+                                menuName: (block) => {
+                                    const name = currentName(block);
+                                    return typeof name === 'string' ? [[name, name]] : [];
+                                },
+                                entryRootNameOptions: (block) =>
+                                    nameOwner.options(collection, fixed, currentName(block)),
                                 ...appearance,
                             };
                         }

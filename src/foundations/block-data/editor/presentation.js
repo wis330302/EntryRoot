@@ -176,7 +176,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
             presentedPackages = presentedPackages.map((item) => {
                 const digestValue = item.plan.package.admittedDigest;
                 if (!resolvedPlans.has(digestValue)) {
-                    const resolved = resolveNativeAdapterPlan(item.plan);
+                    const resolved = resolveNativeAdapterPlan(item.plan, item.inactiveNativeTypes);
                     presentationSources.set(digestValue, resolved);
                     const selected = selectFunctionPlan(resolved);
                     validatePlan(selected);
@@ -295,7 +295,12 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
                 );
             };
             const bindings = globalThis[Symbol.for('entryroot.choice-bindings/1')];
-            const flowSpecification = presentedPackages.flatMap((item) =>
+            const uniquePackages = [
+                ...new Map(
+                    presentedPackages.map((item) => [item.plan.package.admittedDigest, item]),
+                ).values(),
+            ];
+            const flowSpecification = uniquePackages.flatMap((item) =>
                 (item.flowChoices || [])
                     .filter(
                         (choice) =>
@@ -344,7 +349,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
             }
 
             const valueOwner = globalThis[Symbol.for('entryroot.value-choices/1')];
-            const valueSpecification = presentedPackages.flatMap((item) =>
+            const valueSpecification = uniquePackages.flatMap((item) =>
                 item.plan.valueChoices?.length ? bindings.values(item.plan, localizedServiceLabel) : [],
             );
             if (
@@ -357,11 +362,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
             }
 
             const nameOwner = globalThis[Symbol.for('entryroot.name-choices/1')];
-            const nameSpecification = [
-                ...new Map(
-                    presentedPackages.map((item) => [item.plan.package.admittedDigest, item]),
-                ).values(),
-            ].flatMap((item) =>
+            const nameSpecification = uniquePackages.flatMap((item) =>
                 (item.nameCollections || []).map((collection) => ({
                     key: `${item.plan.package.id}:${collection.id}`,
                     labels: collection.labels,
@@ -456,12 +457,24 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
                 }
             }
             const adapterClaims = new Map();
+            const restoreOnly = new Map(
+                uniquePackages.map((item) => [
+                    item.plan.package.admittedDigest,
+                    new Set(
+                        (item.flowChoices || [])
+                            .filter((choice) => choice.existingOnly && adapterChoiceTarget(item, choice))
+                            .map((choice) => choice.nativeBlock),
+                    ),
+                ]),
+            );
             for (const plan of plans.values()) {
                 for (const adapter of plan.nativeAdapters) {
-                    if (!adapterClaims.has(adapter.nativeType)) {
-                        adapterClaims.set(adapter.nativeType, []);
+                    const restore = restoreOnly.get(plan.package.admittedDigest)?.has(adapter.nativeType);
+                    const key = restore ? 'restore:' + adapter.nativeType : adapter.nativeType;
+                    if (!adapterClaims.has(key)) {
+                        adapterClaims.set(key, []);
                     }
-                    adapterClaims.get(adapter.nativeType).push({ plan, adapter });
+                    adapterClaims.get(key).push({ plan, adapter });
                 }
             }
             const activeNativeAdaptersByDigest = new Map(

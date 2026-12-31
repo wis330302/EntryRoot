@@ -54,6 +54,7 @@ function bytesOf(record) {
         coordinate: record.coordinate,
         sourceDigest: record.sourceDigest,
         bytes: new Uint8Array(record.bytes.slice(0)),
+        ...(record.editorProfile ? { editorProfile: record.editorProfile } : {}),
         ...(typeof record.codeEnabled === 'boolean' ? { codeEnabled: record.codeEnabled } : {}),
         ...(typeof record.codeGrant === 'string' ? { codeGrant: record.codeGrant } : {}),
     };
@@ -139,6 +140,7 @@ export async function storePackageRecord(bytes, admitted, codeEnabled, codeGrant
                 coordinate,
                 sourceDigest: admitted.sourceDigest,
                 bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+                ...(current?.editorProfile ? { editorProfile: current.editorProfile } : {}),
                 ...(typeof codeEnabled === 'boolean'
                     ? { codeEnabled: current?.codeEnabled ?? codeEnabled }
                     : {}),
@@ -209,6 +211,41 @@ export async function deletePackageRecord(coordinate) {
     });
 }
 
+const editorKey = (digest) => 'editor.settings.' + digest;
+
+export async function readBuiltinEditorSettings(sourceDigest) {
+    const database = await openDatabase();
+    const store = database
+        .transaction(SURFACE_SELECTION_STORE, 'readonly')
+        .objectStore(SURFACE_SELECTION_STORE);
+    const row = await requestResult(store.get(editorKey(sourceDigest)), 'EDITOR_SETTINGS_READ_FAILED');
+    return { revision: row?.revision ?? 0, values: row?.values };
+}
+
+export async function writeEditorSettings({ coordinate, sourceDigest, revision, values }, official) {
+    const database = await openDatabase();
+    return new Promise((resolve, reject) => {
+        const name = official === true ? SURFACE_SELECTION_STORE : PACKAGE_STORE;
+        const transaction = database.transaction(name, 'readwrite');
+        const store = transaction.objectStore(name);
+        const slot = editorKey(sourceDigest);
+        let changed = false;
+        const read = store.get(official === true ? slot : coordinate);
+        read.onsuccess = () => {
+            const row = read.result;
+            if (official !== true && (row?.sourceDigest !== sourceDigest || row.codeEnabled !== undefined))
+                return;
+            const current = official === true ? row : row.editorProfile;
+            if ((current?.revision ?? 0) !== revision) return;
+            const editorProfile = { revision: revision + 1, values };
+            store.put(official === true ? { slot, ...editorProfile } : { ...row, editorProfile });
+            changed = true;
+        };
+        transaction.onabort = () => reject(transaction.error || new Error('EDITOR_SETTINGS_WRITE_FAILED'));
+        transaction.oncomplete = () => resolve(changed);
+    });
+}
+
 function surfaceSelectionOf(record) {
     if (!record || typeof record.slot !== 'string' || typeof record.native !== 'boolean') {
         return null;
@@ -265,5 +302,43 @@ export async function writeSurfaceSelectionRecord(record) {
             reject(transaction.error || new Error('SURFACE_SELECTION_STORE_WRITE_FAILED'));
         transaction.onerror = () => {};
         transaction.oncomplete = () => resolve({ ...normalized });
+    });
+}
+
+export async function fillSurfaceSelectionRecords(records, previous) {
+    const expected = new Map(previous.map((row) => [row.slot, row]));
+    const rows = records.map(surfaceSelectionOf);
+    if (
+        !rows.length ||
+        rows.some((row) => !row || row.native || !row.slot.startsWith('entryroot.block.option.')) ||
+        new Set(rows.map((row) => row.slot)).size !== rows.length
+    ) {
+        throw new TypeError('SURFACE_SELECTION_RECORD_INVALID');
+    }
+    const database = await openDatabase();
+    return new Promise((resolve, reject) => {
+        const transaction = database.transaction(SURFACE_SELECTION_STORE, 'readwrite');
+        const store = transaction.objectStore(SURFACE_SELECTION_STORE);
+        const request = store.getAll();
+        request.onsuccess = () => {
+            const current = new Map(
+                request.result
+                    .map(surfaceSelectionOf)
+                    .filter(Boolean)
+                    .map((row) => [row.slot, row]),
+            );
+            if (
+                rows.some(
+                    (row) => JSON.stringify(current.get(row.slot)) !== JSON.stringify(expected.get(row.slot)),
+                )
+            ) {
+                transaction.abort();
+                return;
+            }
+            for (const row of rows) store.put(row);
+        };
+        transaction.onabort = () => reject(transaction.error || new Error('SURFACE_SELECTION_STALE'));
+        transaction.onerror = () => {};
+        transaction.oncomplete = () => resolve();
     });
 }

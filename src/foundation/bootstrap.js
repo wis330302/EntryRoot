@@ -18,11 +18,14 @@ import {
 } from './catalog.mjs';
 import {
     deletePackageRecord,
+    fillSurfaceSelectionRecords,
     listPackageRecords,
     listSurfaceSelectionRecords,
+    readBuiltinEditorSettings,
     readPackageRecord,
     setCodeEnabled,
     storePackageRecord,
+    writeEditorSettings,
     writeSurfaceSelectionRecord,
 } from './package-store.mjs';
 import {
@@ -34,6 +37,7 @@ import {
     invalidateCode,
 } from './code-plugins.mjs';
 import { createProviderRegistry } from './provider-registry.mjs';
+import { createDataAdmissions } from './data-admissions.mjs';
 import { BLOCK_PACKAGE_PROVIDER_ID, createBlockPackageProvider } from './block-provider.mjs';
 import { BUNDLE_PACKAGE_PROVIDER_ID, createBundlePackageProvider } from './bundle-provider.mjs';
 import * as officialPackageCatalog from '../official/packages.mjs';
@@ -52,6 +56,19 @@ import { BLOCK_RUNTIME_FOUNDATION_ID } from '../foundations/block-runtime/provid
 import { BLOCK_AUTHORING_FOUNDATION_ID } from '../foundations/block-authoring/provider.mjs';
 import { parseOfficialPresentation } from './presentation.mjs';
 import { buildBlockPresentation } from '../foundations/block-data/presentation.mjs';
+import {
+    nativeContributions,
+    nativeOptionSlots,
+    sameNativeOption,
+} from '../foundations/block-data/native-options.mjs';
+import {
+    actionPreview,
+    editorDefaults,
+    editorFacts,
+    editorView,
+    filterFacts,
+    settingsFor,
+} from '../foundations/block-data/editor-tools.mjs';
 
 const manifest = chrome.runtime.getManifest();
 if (manifest.manifest_version !== 3) throw new Error('ENTRYROOT_FOUNDATION_REQUIRES_MV3');
@@ -180,6 +197,7 @@ function publicInventory(snapshot) {
         viewState: snapshot.viewState,
         message: snapshot.message || '',
         surfaceSlots: snapshot.surfaceSlots || [],
+        editorTools: snapshot.editorTools || [],
         items: snapshot.items.map((item) => ({
             candidateId: item.candidateId,
             coordinate: item.coordinate,
@@ -296,9 +314,15 @@ const readOfficialArchives = createArchiveReader(
 );
 
 const officialAdmissions = new WeakMap();
-const officialBlockAdmissions = new WeakMap();
+const blockAdmissions = new WeakMap();
+const dataAdmissions = createDataAdmissions({
+    admit: (bytes) => admitBytes(bytes),
+    canReuse: (result) =>
+        result.providerId === BLOCK_PACKAGE_PROVIDER_ID || result.providerId === BUNDLE_PACKAGE_PROVIDER_ID,
+    trustDigest: async (admitted) => (await readyProviderRegistry()).currentTrustDigest(admitted),
+});
 function admitApprovedRecord(record) {
-    if (record.sourceKind !== 'official') return admitBytes(record.bytes);
+    if (record.sourceKind !== 'official') return dataAdmissions.read(record);
     let pending = officialAdmissions.get(record);
     if (!pending) {
         pending = admitBytes(record.bytes, true).catch((error) => {
@@ -320,14 +344,13 @@ function blockAdmissionForPresentation(source, admitted, block) {
             describe: describeCommit,
             official: source.sourceKind === 'official',
         });
-    if (source.sourceKind !== 'official') return admit();
-    let pending = officialBlockAdmissions.get(admitted);
+    let pending = blockAdmissions.get(admitted);
     if (!pending) {
         pending = admit().catch((error) => {
-            officialBlockAdmissions.delete(admitted);
+            blockAdmissions.delete(admitted);
             throw error;
         });
-        officialBlockAdmissions.set(admitted, pending);
+        blockAdmissions.set(admitted, pending);
     }
     return pending;
 }
@@ -355,12 +378,14 @@ function isBlockCollection(document) {
         document.package.id.startsWith('org.entryroot.official-')
     )
         return false;
-    if (document?.format === 'entryroot.erp-data') return true;
+    if (document?.format === 'entryroot.erp-data') return Boolean(document.functions?.length);
     return (
         document?.format === 'entryroot.plugin-bundle' &&
         Array.isArray(document.resources) &&
         document.resources.length > 0 &&
-        document.resources.every((r) => r?.foundation === BLOCK_DATA_FOUNDATION_ID)
+        document.resources.every(
+            (r) => r?.foundation === BLOCK_DATA_FOUNDATION_ID && r.data?.functions?.length,
+        )
     );
 }
 
@@ -373,10 +398,7 @@ function visibleInLite(record) {
     }
 }
 
-// 같은 ID의 동봉 패키지와 설치본이 동시에 팔레트에 나타나지 않도록 한다.
-async function listApprovedPackageRecords(lite = false) {
-    const [official, installed] = await Promise.all([lite ? [] : officialRecords(), listPackageRecords()]);
-
+async function bundledPackageIds(official) {
     const officialIds = new Set();
     for (const record of official) {
         try {
@@ -386,6 +408,14 @@ async function listApprovedPackageRecords(lite = false) {
             }
         } catch {}
     }
+    return officialIds;
+}
+
+// 같은 ID의 동봉 패키지와 설치본이 동시에 팔레트에 나타나지 않도록 한다.
+async function listApprovedPackageRecords(lite = false) {
+    const [official, installed] = await Promise.all([lite ? [] : officialRecords(), listPackageRecords()]);
+
+    const officialIds = await bundledPackageIds(official);
     return [
         ...official,
         ...installed
@@ -405,6 +435,7 @@ async function listApprovedPackageRecords(lite = false) {
                 coordinate: record.coordinate,
                 bytes: record.bytes,
                 sourceDigest: record.sourceDigest,
+                editorProfile: record.editorProfile,
                 presentation: null,
             })),
     ];
@@ -414,26 +445,88 @@ function coordinateOf(admitted) {
     return `${admitted.document.package.id}@${admitted.document.package.version}`;
 }
 
+async function editorProfile({ editor, sourceDigest, official, stored }) {
+    const { revision = 0, values } = official ? await readBuiltinEditorSettings(sourceDigest) : stored || {};
+    try {
+        editorDefaults(editor, values);
+        return { revision, values: settingsFor(editor, values) };
+    } catch {
+        return { revision, values: settingsFor(editor) };
+    }
+}
+
+async function editorToolFacts(target, names, documentId) {
+    if (!target.lite && documentId && names.length) {
+        try {
+            const { value } = await invokeMain(target, { kind: 'EDITOR_TOOL_FACTS', names }, documentId);
+            if (value.status === 'READY') return filterFacts(names, value.facts);
+        } catch {
+            /* 정지된 작품이 없어도 설정은 사용할 수 있다. */
+        }
+    }
+    return {};
+}
+
+async function editorToolViews(target, tools) {
+    if (target.lite || !tools.length) return [];
+    const names = [...new Set(tools.flatMap((tool) => editorFacts(tool.editor)))];
+    const facts = await editorToolFacts(target, names, target.documentId);
+    return Promise.all(
+        tools.map(async (tool) => ({
+            name: tool.name,
+            coordinate: tool.coordinate,
+            sourceDigest: tool.sourceDigest,
+            editor: tool.editor,
+            facts: filterFacts(editorFacts(tool.editor), facts),
+            ...(await editorProfile(tool)),
+        })),
+    );
+}
+
 // 선택 기록이 남아 있어도 현재 설치된 패키지에서 제공하는 편집 영역만 연결한다.
-async function surfaceStateFromRecords() {
+async function surfaceStateFromRecords(lite = false) {
     const registry = await readyProviderRegistry();
 
-    const sources = await listApprovedPackageRecords();
+    const sources = await listApprovedPackageRecords(lite);
     const admissions = [];
+    const contributions = [];
+    const tools = [];
     for (const record of sources) {
         try {
             const admitted = await admitApprovedRecord(record);
             if (
                 record.sourceDigest === admitted.sourceDigest &&
                 (record.sourceKind === 'official' || record.coordinate === coordinateOf(admitted))
-            )
+            ) {
                 admissions.push(admitted);
+                const data =
+                    admitted.providerId === BLOCK_PACKAGE_PROVIDER_ID
+                        ? admitted.document
+                        : admitted.normalizedDocument?.resources?.find(
+                              (item) => item.foundation === BLOCK_DATA_FOUNDATION_ID,
+                          )?.data;
+                if (data)
+                    contributions.push(
+                        ...nativeContributions(admitted, data, record.presentation || data.presentation),
+                    );
+                if (!lite && data?.editor)
+                    tools.push({
+                        name: admitted.document.package.name,
+                        coordinate: coordinateOf(admitted),
+                        sourceDigest: admitted.sourceDigest,
+                        editor: data.editor,
+                        stored: record.editorProfile,
+                        official: record.sourceKind === 'official',
+                    });
+            }
         } catch {}
     }
     const candidates = collectSurfaceCandidates(admissions, registry);
     const selections = await listSurfaceSelectionRecords();
+    const blockOptions = nativeOptionSlots(contributions, selections);
+    if (lite) return { blockOptions, selections, slots: [], admissions, candidates, registry, tools };
     const resolved = await resolveSurfaceState(candidates, selections, writeSurfaceSelectionRecord, 'ko');
-    return { ...resolved, candidates, admissions, registry };
+    return { ...resolved, candidates, admissions, registry, blockOptions, selections, tools };
 }
 
 async function refreshSurfaceTarget(target, exactDocumentId) {
@@ -502,7 +595,7 @@ function decodeImport(payload) {
 }
 
 // 후보 ID는 이 목록에서만 유효하다. 목록을 갱신하면 이전 화면에서 보낸 변경 요청은 거절한다.
-async function scanLibrary(panelToken) {
+async function scanLibrary(panelToken, revalidate = null) {
     const target = panelTargets.get(panelToken);
     if (!target) fail('AUTH_REVIEW_SOURCE_CHANGED');
 
@@ -543,7 +636,7 @@ async function scanLibrary(panelToken) {
         if (target.lite && !visibleInLite(source)) continue;
         const candidateId = crypto.randomUUID();
         try {
-            const admitted = await admitBytes(source.bytes);
+            const admitted = await dataAdmissions.read(source, coordinate === revalidate);
             if (coordinate !== coordinateOf(admitted) || source.sourceDigest !== admitted.sourceDigest) {
                 fail('ERP_SOURCE_UNREADABLE_OR_STALE');
             }
@@ -600,14 +693,18 @@ async function scanLibrary(panelToken) {
     }
 
     let surfaceSlots = [];
+    let editorTools = [];
     try {
-        if (!target.lite) surfaceSlots = (await surfaceStateFromRecords()).slots;
+        const resolved = await surfaceStateFromRecords(target.lite);
+        surfaceSlots = [...resolved.slots, ...resolved.blockOptions];
+        editorTools = await editorToolViews(target, resolved.tools);
     } catch {}
     const snapshot = {
         editorMode: target.lite ? 'lite' : 'normal',
         viewState: 'INVENTORY_READY',
         bindingRevision: target.bindingRevision,
         surfaceSlots,
+        editorTools,
         items,
         candidates: new Map(items.map((item) => [item.candidateId, item])),
     };
@@ -621,13 +718,19 @@ async function importPackage(panelToken, payload) {
     const bytes = decodeImport(payload);
     let admitted;
     try {
-        admitted = await admitBytes(bytes);
+        admitted = await dataAdmissions.read({ bytes }, true);
     } catch (error) {
         if (error instanceof AdmissionError) fail(boundedDiagnostic(error).code);
         if (typeof error?.code === 'string') fail(error.code);
         throw error;
     }
     if (target.lite && !isBlockCollection(admitted.document)) fail('LITE_BLOCKS_ONLY');
+    if (
+        !target.lite &&
+        (await bundledPackageIds(await officialRecords())).has(admitted.document.package.id)
+    ) {
+        fail('ERP_PACKAGE_ID_BUNDLED');
+    }
     const coordinate = coordinateOf(admitted);
 
     const installed = await readPackageRecord(coordinate);
@@ -800,6 +903,7 @@ function presentApprovedCategories(target, exactDocumentId, onStarted) {
 async function presentCurrentLibrary(target, exactDocumentId, onStarted) {
     let cloneBoundaryRequested = false;
     const byCoordinate = new Map();
+    const prefixes = [];
     target.codeSession?.observe(null);
     const activeSources = await listApprovedPackageRecords(target.lite);
     let archives = [];
@@ -834,6 +938,31 @@ async function presentCurrentLibrary(target, exactDocumentId, onStarted) {
                           (item) => item.foundation === BLOCK_DATA_FOUNDATION_ID,
                       );
             if (!block) continue;
+            const coordinate = coordinateOf(admitted);
+            if (
+                source.sourceDigest !== admitted.sourceDigest ||
+                (source.sourceKind === 'installed' && source.locator !== coordinate)
+            )
+                continue;
+            const data = admitted.providerId === BLOCK_PACKAGE_PROVIDER_ID ? admitted.document : block.data;
+            let editorSettings;
+            if (!target.lite && !archiveSources.has(source) && data.editor) {
+                const editor = data.editor;
+                const profile = await editorProfile({
+                    editor,
+                    sourceDigest: admitted.sourceDigest,
+                    official: source.sourceKind === 'official',
+                    stored: source.editorProfile,
+                });
+                editorSettings = profile.values;
+                if (editor.tabPrefix)
+                    prefixes.push({
+                        editor,
+                        editorSettings,
+                        names: editorFacts({ tabPrefix: editor.tabPrefix }),
+                    });
+            }
+            if (!data.functions.length) continue;
             if (!cloneBoundaryRequested && !archiveSources.has(source)) {
                 cloneBoundaryRequested = true;
                 try {
@@ -852,12 +981,6 @@ async function presentCurrentLibrary(target, exactDocumentId, onStarted) {
             ) {
                 fail('OFFICIAL_ARCHIVE_PREFIX_MISMATCH');
             }
-            const coordinate = coordinateOf(admitted);
-            if (
-                source.sourceDigest !== admitted.sourceDigest ||
-                (source.sourceKind === 'installed' && source.locator !== coordinate)
-            )
-                continue;
 
             const key = archiveSources.has(source) ? coordinate + '#' + source.sourceDigest : coordinate;
             const current = byCoordinate.get(key);
@@ -873,6 +996,7 @@ async function presentCurrentLibrary(target, exactDocumentId, onStarted) {
                 byCoordinate.set(key, {
                     admitted,
                     blockAdmission,
+                    editorSettings,
                     presentation: source.presentation,
                     presentationArchive: archiveSources.has(source),
                     official: source.sourceKind === 'official',
@@ -883,7 +1007,32 @@ async function presentCurrentLibrary(target, exactDocumentId, onStarted) {
         }
     }
 
-    const { packages, archives: approvedArchives } = buildBlockPresentation(byCoordinate, providerRegistry);
+    if (!target.lite && exactDocumentId && chrome.tabs?.sendMessage) {
+        const names = [...new Set(prefixes.flatMap((prefix) => prefix.names))];
+        const facts = await editorToolFacts(target, names, exactDocumentId);
+        const labels = prefixes
+            .map(
+                (prefix) =>
+                    editorView(prefix.editor, prefix.editorSettings, filterFacts(prefix.names, facts))
+                        .tabPrefix,
+            )
+            .filter(Boolean);
+        await chrome.tabs
+            .sendMessage(
+                target.tabId,
+                { kind: 'entryroot/editor-labels', labels },
+                {
+                    documentId: exactDocumentId,
+                },
+            )
+            .catch(() => {});
+    }
+    const choices = byCoordinate.size > 1 ? await listSurfaceSelectionRecords() : [];
+    const { packages, archives: approvedArchives } = buildBlockPresentation(
+        byCoordinate,
+        providerRegistry,
+        choices,
+    );
 
     const presentRequest = { kind: 'PRESENT', packages, archives: approvedArchives };
     const payload = JSON.stringify(presentRequest);
@@ -921,7 +1070,7 @@ function sameAdmission(left, right) {
 }
 
 async function currentCandidate(panelToken, source, expectedBindingRevision) {
-    const snapshot = await scanLibrary(panelToken);
+    const snapshot = await scanLibrary(panelToken, source.coordinate);
     if (snapshot.viewState !== 'INVENTORY_READY' || snapshot.bindingRevision !== expectedBindingRevision) {
         fail('AUTH_CARRIER_CHANGED_OR_UNAVAILABLE');
     }
@@ -951,6 +1100,8 @@ function invalidateReview(session, state = 'INVALIDATED') {
 
 function invalidatePanel(panelToken) {
     inventories.delete(panelToken);
+    for (const record of stagedPackages.get(panelToken)?.values() || [])
+        dataAdmissions.forget(record.sourceDigest);
     stagedPackages.delete(panelToken);
     for (const session of [...reviews.values()]) {
         if (session.panelToken === panelToken) invalidateReview(session);
@@ -1217,6 +1368,7 @@ async function removeInstalledPackage(state, payload) {
     }
     const removed = await deletePackageRecord(payload.coordinate);
     if (!removed) fail('ERP_PACKAGE_NOT_INSTALLED');
+    dataAdmissions.forget(removed.sourceDigest);
     invalidateAllReviews();
     inventories.delete(state.panelToken);
     if (typeof removed.codeEnabled === 'boolean') {
@@ -1238,6 +1390,52 @@ async function removeInstalledPackage(state, payload) {
     };
 }
 
+async function refreshBlockOptions(state) {
+    inventories.delete(state.panelToken);
+    let message = '';
+    try {
+        await presentApprovedCategories(state.target, state.target.documentId);
+    } catch {
+        message = '선택을 저장했습니다. 편집기를 다시 열 때 적용됩니다.';
+    }
+    await refreshSurfaceTarget(state.target, state.target.documentId);
+    return { ...publicInventory(await scanLibrary(state.panelToken)), message };
+}
+
+async function fillBlockOptions(state, payload) {
+    if (
+        !exactObject(payload, ['coordinate', 'sourceDigest', 'slots']) ||
+        !Array.isArray(payload.slots) ||
+        payload.slots.length < 2 ||
+        typeof payload.coordinate !== 'string' ||
+        typeof payload.sourceDigest !== 'string'
+    )
+        fail('AUTH_UNTRUSTED_SOURCE');
+    const { blockOptions, selections } = await surfaceStateFromRecords(state.target.lite);
+
+    const rows = blockOptions
+        .filter((slot) => !slot.selected)
+        .flatMap((slot) =>
+            slot.choices.filter(
+                (choice) =>
+                    choice.coordinate === payload.coordinate && choice.sourceDigest === payload.sourceDigest,
+            ),
+        );
+    if (rows.length !== payload.slots.length || rows.some((row, i) => row.slot !== payload.slots[i])) {
+        fail('SURFACE_SELECTION_STALE');
+    }
+    try {
+        await fillSurfaceSelectionRecords(
+            rows.map((row) => ({ ...row, native: false })),
+            selections,
+        );
+    } catch (error) {
+        if (error.message === 'SURFACE_SELECTION_STALE') fail(error.message);
+        throw error;
+    }
+    return refreshBlockOptions(state);
+}
+
 async function selectInstalledSurface(state, payload) {
     if (
         !exactObject(payload, ['selection']) ||
@@ -1247,6 +1445,22 @@ async function selectInstalledSurface(state, payload) {
     ) {
         fail('AUTH_UNTRUSTED_SOURCE');
     }
+    if (
+        typeof payload.selection.slot === 'string' &&
+        payload.selection.slot.startsWith('entryroot.block.option.')
+    ) {
+        const selection = payload.selection;
+        const { blockOptions } = await surfaceStateFromRecords(state.target.lite);
+        if (
+            !exactObject(selection, ['slot', 'native', 'coordinate', 'contributionId', 'sourceDigest']) ||
+            selection.native !== false ||
+            !blockOptions.some((slot) => slot.choices.some((choice) => sameNativeOption(choice, selection)))
+        )
+            fail('SURFACE_SELECTION_STALE');
+        await writeSurfaceSelectionRecord(selection);
+        return refreshBlockOptions(state);
+    }
+    if (state.target.lite) fail('LITE_BLOCKS_ONLY');
     try {
         const surfaceState = await surfaceStateFromRecords();
         await selectSurface(surfaceState.candidates, payload.selection, writeSurfaceSelectionRecord);
@@ -1260,6 +1474,128 @@ async function selectInstalledSurface(state, payload) {
     inventories.delete(state.panelToken);
     await refreshSurfaceTarget(state.target, state.target.documentId);
     return publicInventory(await scanLibrary(state.panelToken));
+}
+
+async function saveEditorSettings(state, payload) {
+    if (state.target.lite) fail('LITE_BLOCKS_ONLY');
+    if (
+        !exactObject(payload, ['sourceDigest', 'coordinate', 'revision', 'values']) ||
+        !Number.isSafeInteger(payload.revision) ||
+        payload.revision < 0
+    )
+        fail('AUTH_UNTRUSTED_SOURCE');
+    const stored = inventories
+        .get(state.panelToken)
+        ?.editorTools.find(
+            (tool) => tool.sourceDigest === payload.sourceDigest && tool.coordinate === payload.coordinate,
+        );
+    if (!stored || stored.revision !== payload.revision) fail('EDITOR_SETTINGS_STALE');
+    const { tools } = await surfaceStateFromRecords();
+    const tool = tools.find(
+        (item) => item.sourceDigest === payload.sourceDigest && item.coordinate === payload.coordinate,
+    );
+    if (!tool?.editor.fields?.length) fail('EDITOR_SETTINGS_STALE');
+    let values;
+    try {
+        values = settingsFor(tool.editor, payload.values);
+        editorDefaults(tool.editor, values);
+    } catch {
+        fail('ERP_EDITOR_INVALID');
+    }
+    if (!(await writeEditorSettings({ ...payload, values }, tool.official))) fail('EDITOR_SETTINGS_STALE');
+    inventories.delete(state.panelToken);
+    let message = '설정을 저장했습니다. 작품에 놓인 블록은 그대로 유지됩니다.';
+    try {
+        await presentApprovedCategories(state.target, state.target.documentId);
+    } catch {
+        message = '설정을 저장했습니다. 적용하려면 작품을 멈춘 뒤 편집기를 다시 열어 주세요.';
+    }
+    await refreshSurfaceTarget(state.target, state.target.documentId);
+    return { ...publicInventory(await scanLibrary(state.panelToken)), message };
+}
+
+async function currentEditorTool(state, key) {
+    if (
+        state.target.lite ||
+        !state.target.documentId ||
+        state.target.indexFrameId !== state.frameId ||
+        panelTargets.get(state.panelToken) !== state.target
+    )
+        fail('AUTH_UNTRUSTED_SOURCE');
+    const matches = (item) => item.coordinate === key.coordinate && item.sourceDigest === key.sourceDigest;
+    const current = inventories.get(state.panelToken)?.editorTools.find(matches);
+    if (!current || current.revision !== key.revision) fail('EDITOR_SETTINGS_STALE');
+    const { tools } = await surfaceStateFromRecords();
+    const tool = tools.find(matches);
+    if (!tool || (await editorProfile(tool)).revision !== key.revision) fail('EDITOR_SETTINGS_STALE');
+    return tool;
+}
+
+async function previewEditorAction(state, payload) {
+    state.pendingEdit = null;
+    if (!exactObject(payload, ['coordinate', 'sourceDigest', 'revision', 'action', 'values'])) {
+        fail('AUTH_UNTRUSTED_SOURCE');
+    }
+    const { coordinate, sourceDigest, revision } = payload;
+    const key = { coordinate, sourceDigest, revision };
+    const tool = await currentEditorTool(state, key);
+    const action = tool.editor.actions?.find((row) => row.id === payload.action);
+    if (!action) fail('AUTH_UNTRUSTED_SOURCE');
+    let values;
+    try {
+        values = settingsFor(tool.editor, payload.values);
+    } catch {
+        fail('ERP_EDITOR_INVALID');
+    }
+    const { value, documentId } = await invokeMain(
+        state.target,
+        {
+            kind: 'EDITOR_TOOL_PREVIEW',
+            names: editorFacts(tool.editor, action),
+            target: action.target,
+        },
+        state.target.documentId,
+    );
+    if (value.status !== 'READY' || typeof value.token !== 'string') fail('EDITOR_SELECTION_UNAVAILABLE');
+    const change = actionPreview(tool.editor, action, values, value.facts);
+    if (!change) fail('ERP_EDITOR_INVALID');
+    const ticket = crypto.randomUUID();
+    if (change.before !== change.after)
+        state.pendingEdit = {
+            key,
+            documentId,
+            ticket,
+            token: value.token,
+            value: change.after,
+            until: Date.now() + 60000,
+        };
+    return { ...change, ticket };
+}
+
+async function applyEditorAction(state, payload) {
+    const pending = state.pendingEdit;
+    state.pendingEdit = null;
+    if (
+        !pending ||
+        !exactObject(payload, ['ticket']) ||
+        payload.ticket !== pending.ticket ||
+        Date.now() > pending.until ||
+        pending.documentId !== state.target.documentId
+    )
+        fail('EDITOR_CHANGE_STALE');
+    await currentEditorTool(state, pending.key);
+    const { value } = await invokeMain(
+        state.target,
+        {
+            kind: 'EDITOR_TOOL_APPLY',
+            token: pending.token,
+            value: pending.value,
+        },
+        pending.documentId,
+    );
+    if (value.status === 'STALE') fail('EDITOR_CHANGE_STALE');
+    if (value.status !== 'APPLIED') fail('EDITOR_CHANGE_UNCONFIRMED');
+    return { status: 'APPLIED' };
 }
 
 async function toggleInstalledCode(state, payload) {
@@ -1293,9 +1629,46 @@ async function handleIndexRequest(state, type, payload) {
     if (type === 'INDEX_HELLO') return publicInventory(await scanLibrary(state.panelToken));
     if (type === 'IMPORT_FILE') return importPackage(state.panelToken, payload);
     if (type === 'REMOVE_PACKAGE') return removeInstalledPackage(state, payload);
-    if (state.target.lite && (type === 'SELECT_SURFACE' || type === 'TOGGLE_CODE')) fail('LITE_BLOCKS_ONLY');
+    if (state.target.lite && type === 'TOGGLE_CODE') fail('LITE_BLOCKS_ONLY');
     if (type === 'TOGGLE_CODE') return toggleInstalledCode(state, payload);
     if (type === 'SELECT_SURFACE') return selectInstalledSurface(state, payload);
+    if (type === 'FILL_BLOCK_OPTIONS') return fillBlockOptions(state, payload);
+    if (type === 'SAVE_EDITOR_SETTINGS') return saveEditorSettings(state, payload);
+    if (type === 'EDITOR_ACTION_PREVIEW') return previewEditorAction(state, payload);
+    if (type === 'EDITOR_ACTION_APPLY') return applyEditorAction(state, payload);
+    if (type === 'BLOCK_UPDATE_PREVIEW' && exactObject(payload, [])) {
+        state.blockUpdate = null;
+        if (state.target.lite) return { available: false };
+        const { value, documentId } = await invokeMain(state.target, { kind: type }, state.target.documentId);
+        if (value.status !== 'AVAILABLE' || typeof value.token !== 'string') return { available: false };
+        state.blockUpdate = { token: value.token, documentId, revision: state.target.bindingRevision };
+        return { available: true };
+    }
+    if (type === 'BLOCK_UPDATE_APPLY' && exactObject(payload, [])) {
+        const update = state.blockUpdate;
+        state.blockUpdate = null;
+        if (
+            state.target.lite ||
+            !update ||
+            update.revision !== state.target.bindingRevision ||
+            update.documentId !== state.target.documentId
+        )
+            return { status: 'STALE' };
+        const { value } = await invokeMain(
+            state.target,
+            { kind: type, token: update.token },
+            update.documentId,
+        );
+        return {
+            status: ['APPLIED', 'STALE', 'PRESERVED', 'RESTORE_FAILED'].includes(value.status)
+                ? value.status
+                : 'UNKNOWN',
+        };
+    }
+    if (type === 'EDITOR_TOOL_REFRESH' && exactObject(payload, [])) {
+        const { tools } = await surfaceStateFromRecords(state.target.lite);
+        return { editorTools: await editorToolViews(state.target, tools) };
+    }
     if (type === 'OPEN_REVIEW') {
         if (typeof payload.candidateId !== 'string') fail('REVIEW_STALE');
         return openReview(state, payload.candidateId);

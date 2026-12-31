@@ -106,15 +106,34 @@ try {
     await open();
     await checkFallback('#close', '×');
     await panel.locator('#close').focus();
-    const tabOrder = ['#close', '#choose-files', '[data-mode="normal"]', '[data-mode="lite"]', '#creator > summary'];
-    for (const [key, order] of [['Tab', [...tabOrder.slice(1), tabOrder[0]]],
-        ['Shift+Tab', [...tabOrder.slice(1).reverse(), tabOrder[0]]]]) {
-        for (const selector of order) {
-            await page.keyboard.press(key);
-            assert.equal(await panel.locator(selector).evaluate(item => document.activeElement === item),
-                true, `DIALOG_TAB_ESCAPED_SURFACE:${key}:${selector}`);
+    const tabOrder = ['#close', '#choose-files', '[data-mode="normal"]', '[data-mode="lite"]',
+        '#creator > summary', '#picture-copy > summary', '#compact-copy > summary'];
+    async function verifyTabCycle(order) {
+        for (const [key, sequence] of [['Tab', [...order.slice(1), order[0]]],
+            ['Shift+Tab', [...order.slice(1).reverse(), order[0]]]]) {
+            for (const selector of sequence) {
+                await page.keyboard.press(key);
+                const focus = await panel.locator(selector).evaluate(item => ({
+                    matches: document.activeElement === item,
+                    actual: document.activeElement.id || document.activeElement.parentElement?.id || document.activeElement.tagName,
+                }));
+                assert.equal(focus.matches, true, `DIALOG_TAB_ESCAPED_SURFACE:${key}:${selector}:${focus.actual}`);
+            }
         }
     }
+    await verifyTabCycle(tabOrder);
+    await panel.locator('#picture-copy > summary').press('Enter');
+    await panel.locator('#picture-project').waitFor();
+    await panel.locator('#close').focus();
+    await verifyTabCycle([...tabOrder.slice(0, -1), '#picture-project', tabOrder.at(-1)]);
+    await panel.locator('#picture-copy > summary').press('Enter');
+    await panel.locator('#picture-project').waitFor({ state: 'hidden' });
+    await panel.locator('#compact-copy > summary').press('Enter');
+    await panel.locator('#compact-project').waitFor();
+    await panel.locator('#close').focus();
+    await verifyTabCycle([...tabOrder, '#compact-project']);
+    await panel.locator('#compact-copy > summary').press('Enter');
+    await panel.locator('#compact-project').waitFor({ state: 'hidden' });
     assert.equal(await panel.locator('#inventory li').count(), 0);
     await panel.locator('#close').click();
     await page.locator('#entryroot-plugin-manager-surface iframe').waitFor({ state: 'hidden' });

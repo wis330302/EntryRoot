@@ -59,7 +59,9 @@ function definePackageForCatalog(specification, catalog) {
         'objectState',
         'projectService',
         'functions',
-        ...(catalog.formatVersion === '7' ? ['provides', 'uses', 'nativeAdapters', 'valueChoices'] : []),
+        ...(catalog.formatVersion === '7'
+            ? ['provides', 'uses', 'nativeAdapters', 'valueChoices', 'presentation', 'editor']
+            : []),
     ];
     if (
         !specification ||
@@ -96,6 +98,10 @@ function definePackageForCatalog(specification, catalog) {
             ...(Object.hasOwn(specification, 'valueChoices')
                 ? { valueChoices: specification.valueChoices }
                 : {}),
+            ...(Object.hasOwn(specification, 'presentation')
+                ? { presentation: specification.presentation }
+                : {}),
+            ...(Object.hasOwn(specification, 'editor') ? { editor: specification.editor } : {}),
             functions: specification.functions,
         }),
     );
@@ -104,6 +110,15 @@ function definePackageForCatalog(specification, catalog) {
 export function definePackage(specification) {
     return definePackageForCatalog(specification, CATALOG);
 }
+
+export function defineEditorPackage(metadata, editor) {
+    if (metadata?.categories !== undefined) fail('SDK_EDITOR_METADATA_INVALID');
+    return definePackage({ package: { ...metadata, categories: [] }, functions: [], editor });
+}
+
+export const setting = (id) => frozen({ setting: id });
+export const fact = (name) => frozen({ fact: name });
+export const compute = (op, ...args) => frozen(cloneData({ op, args }));
 
 // 기존 패키지를 재생성할 때 사용한다. 새 패키지는 definePackage를 사용한다.
 export function defineLegacyPackageV5(specification) {

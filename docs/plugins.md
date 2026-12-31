@@ -4,6 +4,8 @@
 
 ## 데이터 ERP
 
+[일반 ERP 제작 가이드](ERP_SDK_GUIDE.md)에 설정, 상태, 순정 블록 선택지와 오브젝트 편집 예제가 있습니다. 이 저장소에서는 `npm run example:sdk`로 [예제](../examples/sdk/)를 다시 만들고 `npm run plugin:check -- examples/sdk/grid.erp`로 파일을 검사하세요.
+
 [examples/double.mjs](../examples/double.mjs)는 `src/sdk/builder.mjs`로 데이터 ERP를 만듭니다. 표시 이름, 카테고리와 함수 정의를 한 파일에서 편집할 수 있습니다.
 
 ```js

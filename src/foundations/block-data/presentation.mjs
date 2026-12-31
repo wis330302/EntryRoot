@@ -4,10 +4,13 @@ import { admissionLimits, canonicalizeJson } from '../../foundation/admission.mj
 import { buildCommitPlan, resolveCommitPlanImports } from '../../foundation/catalog.mjs';
 import { BUNDLE_PACKAGE_PROVIDER_ID } from '../../foundation/bundle-provider.mjs';
 import {
+    displayFields,
     NEUTRAL_ICON_ASSETS,
     extensionAssetUrls,
     vectorIconDataUrl,
 } from '../../foundation/presentation.mjs';
+import { nativeContributions, resolveNativeOptions } from './native-options.mjs';
+import { applyEditorDefaults } from './editor-tools.mjs';
 
 const inputWidgetKind = (input) => (['object', 'choice'].includes(input?.kind) ? input.kind : input?.widget);
 
@@ -25,14 +28,17 @@ function categoryIconUrls(category, officialCategory) {
     return extensionAssetUrls(NEUTRAL_ICON_ASSETS, (asset) => chrome.runtime.getURL(asset));
 }
 
-export function buildBlockPresentation(byCoordinate, providerRegistry) {
+export function buildBlockPresentation(byCoordinate, providerRegistry, selections = []) {
     const packages = [];
     const archivePackages = [];
+    const contributions = [];
     for (const record of [...byCoordinate.values()].filter(Boolean)) {
         try {
             const { admitted, blockAdmission } = record;
             const blockDocument = blockAdmission.document;
-            const plan = buildCommitPlan(blockDocument, blockAdmission.admittedDigest);
+            if (!blockDocument.functions.length) continue;
+            const basePlan = buildCommitPlan(blockDocument, blockAdmission.admittedDigest);
+            const plan = applyEditorDefaults(basePlan, blockDocument.editor, record.editorSettings);
             const planCanonical = canonicalizeJson(plan);
             if (
                 new TextEncoder().encode(planCanonical).byteLength >
@@ -47,9 +53,10 @@ export function buildBlockPresentation(byCoordinate, providerRegistry) {
                     canonicalizeJson(sourceCategoryIds)
                     ? new Map(record.presentation.categories.map((item) => [item.id, item]))
                     : new Map();
-            const inputWidgets = [
-                ...(officialPresentation.size ? record.presentation.inputWidgets || [] : []),
-            ];
+            const display = officialPresentation.size
+                ? record.presentation
+                : displayFields(blockDocument.presentation);
+            const inputWidgets = [...(display.inputWidgets || [])];
             for (const model of blockDocument.functions) {
                 for (const input of model.inputs) {
                     const widget = inputWidgetKind(input);
@@ -65,12 +72,13 @@ export function buildBlockPresentation(byCoordinate, providerRegistry) {
                         });
                 }
             }
-            const functionChoices = officialPresentation.size
-                ? record.presentation.functionChoices || []
-                : admitted.providerId === BUNDLE_PACKAGE_PROVIDER_ID
-                  ? admitted.normalizedDocument.package.presentation?.functionChoices || []
-                  : [];
-            const flowChoices = officialPresentation.size ? record.presentation.flowChoices || [] : [];
+            const functionChoices =
+                display.functionChoices ||
+                (!officialPresentation.size && admitted.providerId === BUNDLE_PACKAGE_PROVIDER_ID
+                    ? admitted.normalizedDocument.package.presentation?.functionChoices
+                    : null) ||
+                [];
+            const flowChoices = display.flowChoices || [];
             const inputBindings =
                 admitted.normalizedDocument?.resources?.flatMap(
                     (resource) =>
@@ -86,10 +94,7 @@ export function buildBlockPresentation(byCoordinate, providerRegistry) {
                 ),
             );
 
-            const palette =
-                officialPresentation.size && Array.isArray(record.presentation.palette)
-                    ? [...record.presentation.palette]
-                    : null;
+            const palette = display.palette || null;
             const paletteOrder = (items) =>
                 palette
                     ? palette.map((id) => items.find((item) => item.sourceId === id)).filter(Boolean)
@@ -114,9 +119,7 @@ export function buildBlockPresentation(byCoordinate, providerRegistry) {
                     ).map((item) => `func_${item.id}`),
                 }))
                 .filter((item) => item.blocks.length > 0);
-            const nameCollections = officialPresentation.size
-                ? record.presentation.nameCollections || []
-                : [];
+            const nameCollections = display.nameCollections || [];
             const presentationPackage = {
                 categories,
                 plan,
@@ -127,6 +130,9 @@ export function buildBlockPresentation(byCoordinate, providerRegistry) {
                 ...(nameCollections.length ? { nameCollections } : {}),
                 ...(palette ? { palette } : {}),
             };
+            if (!record.presentationArchive) {
+                contributions.push(...nativeContributions(admitted, blockDocument, display));
+            }
             (record.presentationArchive ? archivePackages : packages).push(presentationPackage);
         } catch {}
     }
@@ -138,7 +144,11 @@ export function buildBlockPresentation(byCoordinate, providerRegistry) {
     );
     const activeIds = new Set(packages.map((item) => item.plan.package.id));
     const approvedArchives = archivePackages.filter((item) => activeIds.has(item.plan.package.id));
-    const resolvedPlans = resolveCommitPlanImports(packages.map((item) => item.plan));
+    const providers = resolveNativeOptions(packages, contributions, selections);
+    const resolvedPlans = resolveCommitPlanImports(
+        packages.map((item) => item.plan),
+        providers,
+    );
     packages.forEach((item, index) => {
         item.plan = resolvedPlans[index];
     });

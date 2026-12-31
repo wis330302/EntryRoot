@@ -316,7 +316,7 @@ export function buildCommitPlan(document, admittedDigest) {
 }
 
 // 선택 의존성이 빠지면 기본값을 쓴다. 필수 항목이 없거나 제공자가 겹치면 상태 코드로 구분한다.
-export function resolveCommitPlanImports(plans) {
+export function resolveCommitPlanImports(plans, selections = new Map()) {
     const providers = new Map();
     for (const provider of Object.values(HOST_CAPABILITY_PROVIDERS)) {
         providers.set(provider.capability, [{ host: provider }]);
@@ -335,7 +335,15 @@ export function resolveCommitPlanImports(plans) {
             const hostBlockTypes = [];
             let dependencyStatus = 'READY';
             for (const item of plan.uses || []) {
-                const matches = providers.get(item.capability) || [];
+                let matches = providers.get(item.capability) || [];
+
+                const selected = selections.get(item.capability);
+                if (matches.length > 1 && selected && !matches.some((match) => match.host)) {
+                    const picked = matches.filter(
+                        ({ plan }) => plan.package.id + '@' + plan.package.version === selected,
+                    );
+                    if (picked.length === 1) matches = picked;
+                }
                 if (matches.length > 1) {
                     dependencyStatus = 'PROVIDER_AMBIGUOUS';
                     if (item.fallbackState) {

@@ -179,6 +179,9 @@ function validateBundleFunctionChoices(packageData, resources) {
     if (!blockDocument || !Array.isArray(blockDocument.functions)) {
         bundleError('BUNDLE_PRESENTATION_REQUIRES_BLOCK_DATA', '/package/presentation/functionChoices');
     }
+    if (blockDocument.presentation) {
+        bundleError('BUNDLE_PRESENTATION_AMBIGUOUS', '/package/presentation/functionChoices');
+    }
     const byId = new Map(blockDocument.functions.map((model) => [model.id, model]));
     for (const [index, group] of choices.entries()) {
         const models = group.options.map((option) => byId.get(option.function));
@@ -204,6 +207,7 @@ function validateBundleFunctionChoices(packageData, resources) {
                     model.binding !== representative.binding ||
                     model.kind !== representative.kind ||
                     inputShape(model) !== inputShape(representative) ||
+                    blockDocument.editor?.defaults?.some((row) => row.function === model.id) ||
                     model.inputs.some((input) => input.widget === 'hidden'),
             )
         ) {

@@ -2,6 +2,7 @@
 
 globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('plan-compaction', (bindings) => {
     const { jsonClone } = bindings;
+    const lazyImportSwaps = new WeakMap();
 
     const compactPrivateFunctionPlan = (sourcePlan) => {
         let functions = sourcePlan.functions.slice();
@@ -649,19 +650,16 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('plan-compactio
                         ];
                     }),
                 );
-                return [
-                    digest,
-                    changed
-                        ? {
-                              ...plan,
-                              resolvedImports,
-                              dependencyState: [...dependencyState.values()],
-                              usedBlockTypes: [
-                                  ...new Set([...plan.usedBlockTypes, 'value_of_index_from_list']),
-                              ].sort(),
-                          }
-                        : plan,
-                ];
+                if (!changed) return [digest, plan];
+                const linked = {
+                    ...plan,
+                    resolvedImports,
+                    dependencyState: [...dependencyState.values()],
+                    usedBlockTypes: [...new Set([...plan.usedBlockTypes, 'value_of_index_from_list'])].sort(),
+                };
+
+                if (lazyImportSwaps.has(plan)) lazyImportSwaps.set(linked, lazyImportSwaps.get(plan));
+                return [digest, linked];
             }),
         );
     };
@@ -707,5 +705,6 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('plan-compactio
         materializedListData,
         linkSelectedScalarImports,
         selectScalarStatePlan,
+        lazyImportSwaps,
     };
 });

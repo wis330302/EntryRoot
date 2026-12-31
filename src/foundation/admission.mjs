@@ -1,5 +1,8 @@
 'use strict';
 
+import { validatePortablePresentation } from './presentation.mjs';
+import { validateEditor } from '../foundations/block-data/editor-tools.mjs';
+
 const encoder = new TextEncoder();
 
 const CAPPED = Object.freeze({
@@ -119,6 +122,8 @@ const REQUIRED_CODES = Object.freeze([
     'ERP_NODE_REFERENCE_INVALID',
     'ERP_NODE_CONTEXT_INVALID',
     'ERP_FORBIDDEN_AUTHORITY_FORM',
+    'ERP_PRESENTATION_INVALID',
+    'ERP_EDITOR_INVALID',
     'ERP_TYPED_DOCUMENT_LIMIT',
 ]);
 
@@ -759,7 +764,9 @@ function validateFunctionDocument(document, catalog) {
             'sharedState',
             'objectState',
             'projectService',
-            ...(catalog.formatVersion === '7' ? ['provides', 'uses', 'nativeAdapters', 'valueChoices'] : []),
+            ...(catalog.formatVersion === '7'
+                ? ['provides', 'uses', 'nativeAdapters', 'valueChoices', 'presentation', 'editor']
+                : []),
         ],
         '',
     );
@@ -801,8 +808,19 @@ function validateFunctionDocument(document, catalog) {
     }
 
     expectArray(document.package.categories, '/package/categories');
+    const editorOnly = document.editor !== undefined && !document.package.categories.length;
+    if (editorOnly) {
+        exactKeys(
+            document,
+            ['format', 'formatVersion', 'package', 'requires', 'functions', 'editor'],
+            [],
+            '',
+        );
+        if (!Array.isArray(document.functions) || document.functions.length)
+            reject('ERP_EDITOR_INVALID', '/functions');
+    }
     if (
-        document.package.categories.length < 1 ||
+        (!editorOnly && document.package.categories.length < 1) ||
         document.package.categories.length > ACTIVE.typed.maxCategories
     ) {
         reject('ERP_TYPED_DOCUMENT_LIMIT', '/package/categories');
@@ -1152,7 +1170,10 @@ function validateFunctionDocument(document, catalog) {
     }
 
     expectArray(document.functions, '/functions');
-    if (document.functions.length < 1 || document.functions.length > ACTIVE.typed.maxFunctions) {
+    if (
+        (!editorOnly && document.functions.length < 1) ||
+        document.functions.length > ACTIVE.typed.maxFunctions
+    ) {
         reject('ERP_TYPED_DOCUMENT_LIMIT', '/functions');
     }
     const functions = new Map();
@@ -1317,7 +1338,7 @@ function validateFunctionDocument(document, catalog) {
         }
         functions.set(item.id, { item, pointer, inputs, locals, binding });
     }
-    if (![...functions.values()].some(({ item }) => item.visibility === 'public')) {
+    if (!editorOnly && ![...functions.values()].some(({ item }) => item.visibility === 'public')) {
         reject('ERP_CATEGORY_REFERENCE_INVALID', '/functions');
     }
     if (projectService) {
@@ -1748,6 +1769,20 @@ function validateFunctionDocument(document, catalog) {
         typed.branches += 1;
         if (typed.nodes > ACTIVE.typed.maxNodesPerPackage) {
             reject('ERP_TYPED_DOCUMENT_LIMIT', '/projectService');
+        }
+    }
+    if (document.presentation !== undefined) {
+        try {
+            validatePortablePresentation(document, canonicalizeJson);
+        } catch (error) {
+            reject('ERP_PRESENTATION_INVALID', error.pointer || '/presentation');
+        }
+    }
+    if (document.editor !== undefined) {
+        try {
+            validateEditor(document);
+        } catch (error) {
+            reject('ERP_EDITOR_INVALID', error.pointer || '/editor');
         }
     }
     return { typed, usedBlockTypes: [...usedBlockTypes].sort() };

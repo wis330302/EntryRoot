@@ -1,5 +1,7 @@
 'use strict';
 
+import { reviewFeatures } from '../foundations/block-data/editor-tools.mjs';
+
 export const BLOCK_PACKAGE_PROVIDER_ID = 'entryroot.package-provider.function-data';
 
 export function createBlockPackageProvider(options) {
@@ -28,8 +30,9 @@ export function createBlockPackageProvider(options) {
                 throw new Error('BLOCK_PACKAGE_HIDDEN_INPUT_REQUIRES_BUNDLE');
             return Object.freeze({ ...admitted, providerId: BLOCK_PACKAGE_PROVIDER_ID });
         },
-        inventoryState(_admitted, sourceKind) {
-            return sourceKind === 'installed' ? '설치됨 · 블록 탭 사용 가능' : '검토 필요';
+        inventoryState(admitted, sourceKind) {
+            if (sourceKind !== 'installed') return '검토 필요';
+            return admitted.document.functions.length ? '설치됨 · 블록 탭 사용 가능' : '설치됨 · 편집기 도구';
         },
         buildReview(admitted, context) {
             const document = admitted.document;
@@ -38,6 +41,7 @@ export function createBlockPackageProvider(options) {
                 .filter((id) => context.project.functionIds.includes(id));
             return {
                 kind: 'function-data',
+                features: reviewFeatures(document),
                 functions: document.functions.map((item) => ({
                     id: item.id,
                     kind: item.kind,

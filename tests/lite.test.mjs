@@ -1,9 +1,52 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
 
 const dist = new URL('../dist/', import.meta.url);
 const read = name => readFile(new URL(name, dist));
+
+test('탭을 바꾸고 바로 끌면 플러그인 팔레트만 현재 위치에서 복제한다', async () => {
+    const calls = [];
+    const menu = {
+        __entryRootDesiredBlockTypes: new Set(['owned']),
+        cloneToGlobal(event) {
+            calls.push([event, this.dragBlock.block.x, this.dragBlock.block.y]);
+            return event;
+        },
+    };
+    const Entry = { Commander: class { do() {} }, do() {}, STATIC: { COMMAND_TYPES: {} } };
+    let api;
+    const registry = { define(name, bind) {
+        assert.equal(name, 'function-editing');
+        api = bind({ pluginMenu: () => menu, liveSavedForm: () => false }, () => {});
+    } };
+    const key = Symbol.for('entryroot.block-data.editor/1');
+    runInNewContext((await read('foundations/block-data/editor/function-editing.js')).toString(),
+        { Entry, [key]: registry });
+    assert.ok(api.ensureSavedFormEditBoundary());
+    const wrapped = menu.cloneToGlobal;
+    assert.ok(api.ensureSavedFormEditBoundary());
+    assert.equal(menu.cloneToGlobal, wrapped);
+    let updates = 0;
+    for (const [type, isInBlockMenu, display, expected] of [
+        ['owned', true, true, [18, 10]], ['move_direction', true, true, [-99999, 0]],
+        ['owned', false, true, [-99999, 0]], ['owned', true, false, [-99999, 0]],
+    ]) {
+        const view = { x: 18, y: 10, display, isInBlockMenu };
+        view.block = { type, x: -99999, y: 0, view, _updatePos() {
+            updates++;
+            this.x = view.x;
+            this.y = view.y;
+        } };
+        menu.dragBlock = view;
+        const event = { type };
+        assert.equal(menu.cloneToGlobal(event), event);
+        assert.deepEqual(calls.at(-1), [event, ...expected]);
+    }
+    assert.equal(updates, 1);
+    assert.equal(calls.length, 4);
+});
 
 test('한 확장에서 공통 블록 도구와 일반 모드 전용 스크립트를 분리한다', async () => {
     const manifest = JSON.parse(await read('manifest.json'));
@@ -40,6 +83,8 @@ test('한 확장에서 공통 블록 도구와 일반 모드 전용 스크립트
     assert.deepEqual(manifest.content_scripts[0].js.slice(-codecs.length), codecs);
     assert.ok(!lite.main.includes('official/time/portable-repeat.js'));
     assert.ok(isolated.includes('foundations/code/host.js'));
+    assert.ok(main.includes('foundations/block-data/editor/tool-actions.js'));
+    assert.ok(!lite.main.includes('foundations/block-data/editor/tool-actions.js'));
     const all = [...common, ...main, ...isolated];
     assert.equal(new Set(all).size, all.length);
     for (const file of all) assert.ok((await read(file)).length > 0);

@@ -3,6 +3,8 @@
 globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
     let active = false;
     let owner = null;
+    let edit = null;
+    let update = null;
     let sequence = Promise.resolve();
     const enqueue = (operation) => {
         const result = sequence.then(operation);
@@ -71,11 +73,19 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
             request = { ...decoded, cacheKey: request.cacheKey };
         }
         const requestKeys =
-            request?.kind === 'PRESENT'
-                ? ['kind', 'packages', 'archives', 'cacheKey']
-                : request?.kind === 'PRESENT_CACHED'
-                  ? ['kind', 'cacheKey']
-                  : ['kind'];
+            request?.kind === 'EDITOR_TOOL_FACTS'
+                ? ['kind', 'names']
+                : request?.kind === 'EDITOR_TOOL_PREVIEW'
+                  ? ['kind', 'names', 'target']
+                  : request?.kind === 'BLOCK_UPDATE_APPLY'
+                    ? ['kind', 'token']
+                    : request?.kind === 'EDITOR_TOOL_APPLY'
+                      ? ['kind', 'token', 'value']
+                      : request?.kind === 'PRESENT'
+                        ? ['kind', 'packages', 'archives', 'cacheKey']
+                        : request?.kind === 'PRESENT_CACHED'
+                          ? ['kind', 'cacheKey']
+                          : ['kind'];
         if (
             !exactKeys(request, requestKeys) ||
             (requestKeys.includes('cacheKey') && !/^[0-9a-f]{64}$/.test(String(request.cacheKey)))
@@ -109,6 +119,69 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
             while (cache.size > 2) cache.delete(cache.keys().next().value);
         }
         if (request.kind === 'SNAPSHOT') return snapshot();
+        if (request.kind === 'BLOCK_UPDATE_PREVIEW') {
+            update = null;
+            const entry = globalThis.Entry;
+            const available = () => artifactCompilerOwner?.facts?.().reinstall?.[0] === 'AVAILABLE';
+            if (!owner?.upgrade || !available() || !entry?.engine || !entry?.stateManager)
+                return { status: 'NONE' };
+            const current = artifactCompilerOwner.watchProject();
+            const apply = owner.upgrade;
+            const history = entry.stateManager;
+            const undo = history.undoStack_?.at(-1),
+                redo = history.redoStack_?.at(-1);
+            const container = entry.container,
+                registry = entry.variableContainer?.functions_;
+            const token = crypto.randomUUID(),
+                until = Date.now() + 120000;
+            const approved = () =>
+                current() &&
+                owner?.upgrade === apply &&
+                Date.now() <= until &&
+                container === entry.container &&
+                registry === entry.variableContainer?.functions_ &&
+                history === entry.stateManager &&
+                undo === history.undoStack_?.at(-1) &&
+                redo === history.redoStack_?.at(-1) &&
+                entry.engine.state === 'stop' &&
+                !entry.Func?.isEdit &&
+                entry.playground?.viewMode_ !== 'picture' &&
+                !artifactCompilerOwner.blockDragActive() &&
+                available();
+            update = { token, approved, apply, current };
+            setTimeout(() => {
+                if (update?.token === token) update = null;
+            }, 120000);
+            return { status: 'AVAILABLE', token };
+        }
+        if (request.kind === 'BLOCK_UPDATE_APPLY') {
+            if (!update || request.token !== update.token) return { status: 'STALE' };
+            const pending = update;
+            update = null;
+            if (!pending.approved()) return { status: 'STALE' };
+            return pending.apply(pending.current, pending.approved);
+        }
+        if (request.kind === 'EDITOR_TOOL_FACTS') {
+            const result = bind(request, enqueue).readToolFacts?.(request.names);
+            return result ? { status: 'READY', facts: result.facts } : { status: 'NOT_READY' };
+        }
+        if (request.kind === 'EDITOR_TOOL_PREVIEW') {
+            edit = null;
+            const preview = bind(request, enqueue).prepareToolEdit?.(request.names, request.target);
+            if (!preview) return { status: 'NOT_READY' };
+            const token = crypto.randomUUID();
+            edit = { token, commit: preview.commit, until: Date.now() + 60000 };
+            setTimeout(() => {
+                if (edit?.token === token) edit = null;
+            }, 60000);
+            return { status: 'READY', facts: preview.facts, token };
+        }
+        if (request.kind === 'EDITOR_TOOL_APPLY') {
+            if (!edit || request.token !== edit.token) return { status: 'STALE' };
+            const current = edit;
+            edit = null;
+            return { status: Date.now() > current.until ? 'STALE' : current.commit(request.value) };
+        }
         if (request.kind === 'PRESENTATION_FUNCTION_IDS') {
             const captured = capture('presentation');
             return captured.status === 'CAPTURED'
@@ -148,8 +221,19 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
             const schedule = (operation) => enqueue(() => (owner === token ? operation() : undefined));
             const editor = bind(request, schedule);
             const result = await editor.presentCategories(request.packages, request.archives);
-            if (result.status === 'SUCCESS') owner = token;
-            else if (globalThis.Entry?.playground?.blockMenu?.__entryRootPresentationSignature === null)
+            if (result.status === 'SUCCESS') {
+                owner = token;
+                token.upgrade = async (current, approved) => {
+                    const changed = await editor.reinstallOldPackages(current, approved);
+                    if (!current()) return { status: 'STALE' };
+                    const status = artifactCompilerOwner.facts().reinstall.at(-1);
+                    if (status === 'REINSTALL_RESTORE_FAILED') return { status: 'RESTORE_FAILED' };
+                    if (!changed) return { status: status === 'AVAILABLE' ? 'STALE' : 'PRESERVED' };
+                    const painted = await editor.presentCategories(request.packages, request.archives);
+                    if (!current() || painted.status !== 'SUCCESS') return { status: 'UNKNOWN' };
+                    return { status: status === 'DONE' ? 'APPLIED' : 'PRESERVED' };
+                };
+            } else if (globalThis.Entry?.playground?.blockMenu?.__entryRootPresentationSignature === null)
                 owner = null;
             return result;
         }

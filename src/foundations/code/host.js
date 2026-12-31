@@ -122,7 +122,23 @@
         },
     });
     chrome.runtime.onMessage.addListener((message, sender) => {
-        if (sender.id === chrome.runtime.id && message?.kind === 'entryroot/code-invalidated') {
+        if (sender.id !== chrome.runtime.id) return;
+        if (
+            message?.kind === 'entryroot/editor-labels' &&
+            location.pathname.startsWith('/ws/') &&
+            Array.isArray(message.labels) &&
+            message.labels.every(
+                (item) =>
+                    typeof item === 'string' &&
+                    item.length <= 48 &&
+                    !/[<>\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(item),
+            )
+        ) {
+            const prefix = message.labels.join(' ');
+            if (prefix) labels.set('@data', prefix);
+            else if (!labels.delete('@data')) return;
+            render();
+        } else if (message?.kind === 'entryroot/code-invalidated') {
             cancel(message.packageId);
         }
     });

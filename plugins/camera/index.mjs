@@ -165,7 +165,7 @@ const CELL = {
 };
 const MARK = { [CELL.any]: 'A', [CELL.bounds]: 'B', [CELL.dz]: 'D' };
 const HALF = { x: 240, y: 135 };
-const has = (index) => block('is_included_in_list', { LIST: state(LIMITS), DATA: literal(MARK[index]) });
+const has = (index) => compare(cell(index), 'EQUAL', literal(MARK[index]));
 const cell = (index) => block('value_of_index_from_list', { LIST: state(LIMITS), INDEX: value(index) });
 const setCell = (index, next) =>
     block('change_value_list_index', { LIST: state(LIMITS), INDEX: value(index), DATA: next });
@@ -227,6 +227,7 @@ const LAYER_SEEN = LAYER_VERSION + MAX_LAYERS;
 
 const GATE_VERSION = LAYER_SEEN + MAX_LAYERS + 1;
 const GATE_SENT = GATE_VERSION + 1;
+const SCALED_ROWS = GATE_SENT + 1;
 const STEP_NEXT = 'next';
 const STEP_OLD = { x: 'old-x', y: 'old-y' };
 const LAYER_MARK = 'L';
@@ -335,7 +336,8 @@ const layerFindFunction = (id, create) =>
     });
 
 const putter = (get, set, bump) => (offset, next) => [
-    when(compare(next(), 'NOT_EQUAL', get(offset)), [set(offset, next()), bump()]),
+    block('set_func_variable', { VARIABLE: local(STEP_NEXT), VALUE: next() }),
+    when(compare(local(STEP_NEXT), 'NOT_EQUAL', get(offset)), [set(offset, local(STEP_NEXT)), bump()]),
 ];
 const layerSource = (get, axis) =>
     calc(
@@ -344,33 +346,40 @@ const layerSource = (get, axis) =>
         calc(get(ROW.own), 'MULTI', calc(get(axis === 'x' ? ROW.tx : ROW.ty), 'MINUS', read(CAMERA[axis]))),
     );
 
-const plainLayerRow = (get, put) => [
+const layerScale = (get, put, step) => {
+    const scale = [
+        ...put(ROW.ez, () => followedZoom(get(ROW.follow1), get(ROW.zoom))),
+        ...put(SIZE_ROW.zoom, () => followedZoom(get(SIZE_ROW.follow), get(ROW.zoom))),
+    ];
+
+    return step ? [when(compare(cell(SCALED_ROWS), 'NOT_EQUAL', read(LAYER_COUNT)), scale)] : scale;
+};
+const plainLayerRow = (get, put, step = false) => [
     ...put(ROW.ex, () => calc(layerSource(get, 'x'), 'MULTI', get(ROW.follow))),
     ...put(ROW.ey, () => calc(layerSource(get, 'y'), 'MULTI', get(FOLLOW_Y))),
-    ...put(ROW.ez, () => followedZoom(get(ROW.follow1), get(ROW.zoom))),
-    ...put(SIZE_ROW.zoom, () => followedZoom(get(SIZE_ROW.follow), get(ROW.zoom))),
+    ...layerScale(get, put, step),
 ];
 
-const plainSample = () => [
-    when(compare(read(SEEN_CHANGE), 'NOT_EQUAL', read(CHANGE)), [
-        when(compare(read(FRAME_ZOOM), 'NOT_EQUAL', read(ZOOM)), [
-            when(compare(size(), 'NOT_EQUAL', read(SEEN_SIZE)), [
-                write(WORLD_SIZE, calc(size(), 'DIVIDE', read(FRAME_ZOOM))),
-            ]),
-            when(compare(read(WORLD_SIZE), 'GREATER', value(0)), [
-                block('set_scale_size', { VALUE: calc(read(WORLD_SIZE), 'MULTI', read(ZOOM)) }),
-                write(SEEN_SIZE, size()),
-            ]),
+const plainMotion = () => [
+    when(compare(read(FRAME_ZOOM), 'NOT_EQUAL', read(ZOOM)), [
+        when(compare(size(), 'NOT_EQUAL', read(SEEN_SIZE)), [
+            write(WORLD_SIZE, calc(size(), 'DIVIDE', read(FRAME_ZOOM))),
         ]),
-        block('locate_xy', {
-            VALUE1: calc(calc(world('x'), 'MINUS', read(CAMERA.x)), 'MULTI', read(ZOOM)),
-            VALUE2: calc(calc(world('y'), 'MINUS', read(CAMERA.y)), 'MULTI', read(ZOOM)),
-        }),
-        ...AXES.map((axis) => write(FRAME[axis], read(CAMERA[axis]))),
-        write(FRAME_ZOOM, read(ZOOM)),
-        write(SEEN_CHANGE, read(CHANGE)),
+        when(compare(read(WORLD_SIZE), 'GREATER', value(0)), [
+            block('set_scale_size', { VALUE: calc(read(WORLD_SIZE), 'MULTI', read(ZOOM)) }),
+            write(SEEN_SIZE, size()),
+        ]),
     ]),
+    block('locate_xy', {
+        VALUE1: calc(calc(world('x'), 'MINUS', read(CAMERA.x)), 'MULTI', read(ZOOM)),
+        VALUE2: calc(calc(world('y'), 'MINUS', read(CAMERA.y)), 'MULTI', read(ZOOM)),
+    }),
+    ...AXES.map((axis) => write(FRAME[axis], read(CAMERA[axis]))),
+    write(FRAME_ZOOM, read(ZOOM)),
+    write(SEEN_CHANGE, read(CHANGE)),
 ];
+const changed = () => compare(read(SEEN_CHANGE), 'NOT_EQUAL', read(CHANGE));
+const plainSample = () => [when(changed(), plainMotion())];
 const fixedSample = () => [
     ...AXES.map((axis) => write(FRAME[axis], read(CAMERA[axis]))),
     write(FRAME_ZOOM, read(ZOOM)),
@@ -480,39 +489,36 @@ const exactPlainSample = () => [
             write(SEEN_CHANGE, read(APPLIED_CHANGE)),
         ],
         [
-            either(compare(read(SEEN_CHANGE), 'EQUAL', read(SLOT_FROM)), zoomShift(SLOT_R, SLOT), [
-                either(
-                    compare(read(SEEN_CHANGE), 'EQUAL', read(COMPOSED_FROM)),
-                    zoomShift(COMPOSED_R, COMPOSED),
-                    plainSample(),
-                ),
+            when(changed(), [
+                either(compare(read(SEEN_CHANGE), 'EQUAL', read(SLOT_FROM)), zoomShift(SLOT_R, SLOT), [
+                    either(
+                        compare(read(SEEN_CHANGE), 'EQUAL', read(COMPOSED_FROM)),
+                        zoomShift(COMPOSED_R, COMPOSED),
+                        plainMotion(),
+                    ),
+                ]),
             ]),
         ],
     ),
 ];
 
-const projectionStamp = () =>
+const projectionStamp = (count) =>
     setCell(
         GATE_VERSION,
-        Array.from({ length: MAX_LAYERS }, (_, i) => cell(LAYER_VERSION + i + 1)).reduce(
-            (sum, next) => calc(sum, 'PLUS', next),
-            read(CHANGE),
-        ),
+        count === 0
+            ? calc(read(CHANGE), 'PLUS', value(0))
+            : Array.from({ length: count }, (_, i) => cell(LAYER_VERSION + i + 1)).reduce(
+                  (sum, next) => calc(sum, 'PLUS', next),
+                  read(CHANGE),
+              ),
     );
 
 function layerStep() {
     const row = (k) => {
         const b = rowBase(k);
         const get = (offset) => cell(b + offset);
-
-        const put = (offset, next) => [
-            block('set_func_variable', { VARIABLE: local(STEP_NEXT), VALUE: next() }),
-            when(compare(local(STEP_NEXT), 'NOT_EQUAL', get(offset)), [
-                setCell(b + offset, local(STEP_NEXT)),
-                bump(),
-            ]),
-        ];
         const bump = () => setCell(LAYER_VERSION + k, calc(cell(LAYER_VERSION + k), 'PLUS', value(1)));
+        const put = putter(get, (offset, next) => setCell(b + offset, next), bump);
         const seen = (next) => setCell(LAYER_SEEN + k, next);
 
         const limited = [
@@ -541,27 +547,26 @@ function layerStep() {
 
         const plain = [
             when(compare(cell(LAYER_SEEN + k), 'NOT_EQUAL', read(CHANGE)), [
-                ...plainLayerRow(get, put),
+                ...plainLayerRow(get, put, true),
                 either(compare(get(ROW.own), 'EQUAL', value(1)), [seen(value(-1))], [seen(read(CHANGE))]),
             ]),
         ];
-        return {
-            plain,
-            limited: [either(compare(get(LX.mark), 'EQUAL', literal(LAYER_MARK)), limited, plain)],
-        };
+        return either(compare(get(LX.mark), 'EQUAL', literal(LAYER_MARK)), limited, plain);
     };
-    const rows = Array.from({ length: MAX_LAYERS }, (_, i) => [i + 1, row(i + 1)]);
-    const gated = (part) =>
-        rows.map(([k, parts]) => when(compare(read(LAYER_COUNT), 'GREATER_OR_EQUAL', value(k)), parts[part]));
-
+    const next = (k) =>
+        k > MAX_LAYERS
+            ? projectionStamp(MAX_LAYERS)
+            : either(
+                  compare(read(LAYER_COUNT), 'GREATER_OR_EQUAL', value(k)),
+                  [row(k), next(k + 1)],
+                  [projectionStamp(k - 1)],
+              );
     return [
-        when(compare(read(LAYER_COUNT), 'GREATER', value(0)), [
-            either(
-                block('is_included_in_list', { LIST: state(LIMITS), DATA: literal(LAYER_MARK) }),
-                gated('limited'),
-                gated('plain'),
-            ),
-        ]),
+        either(
+            compare(read(LAYER_COUNT), 'GREATER', value(0)),
+            [row(1), next(2), setCell(SCALED_ROWS, read(LAYER_COUNT))],
+            [projectionStamp(0)],
+        ),
     ];
 }
 
@@ -589,15 +594,17 @@ function limitedLayerRow(get, put, smooth, step, move = put) {
               )
             : when(compare(smooth(), 'EQUAL', value(0)), [...move(view(axis), next)]);
     const follow = (axis) => {
-        const desired = () => calc(layerSource(get, axis), 'MULTI', followOf(axis));
+        const raw = () => calc(layerSource(get, axis), 'MULTI', followOf(axis));
+        const desired = () => local(STEP_NEXT);
         const d = () => get(axis === 'x' ? LX.dzx : LX.dzy);
-        return when(compare(abs(calc(desired(), 'MINUS', get(view(axis)))), 'GREATER', d()), [
+        const adjust = when(compare(abs(calc(desired(), 'MINUS', get(view(axis)))), 'GREATER', d()), [
             either(
                 compare(desired(), 'GREATER', get(view(axis))),
                 [moveTo(axis, () => calc(desired(), 'MINUS', d()))],
                 [moveTo(axis, () => calc(desired(), 'PLUS', d()))],
             ),
         ]);
+        return [block('set_func_variable', { VARIABLE: local(STEP_NEXT), VALUE: raw() }), adjust];
     };
     const clamp = (axis) => {
         const [min, max] =
@@ -619,11 +626,10 @@ function limitedLayerRow(get, put, smooth, step, move = put) {
         );
     };
     return [
-        ...put(ROW.ez, () => followedZoom(get(ROW.follow1), get(ROW.zoom))),
-        ...put(SIZE_ROW.zoom, () => followedZoom(get(SIZE_ROW.follow), get(ROW.zoom))),
+        ...layerScale(get, put, step),
         either(
             compare(get(ROW.own), 'EQUAL', value(1)),
-            [follow('x'), follow('y')],
+            [...follow('x'), ...follow('y')],
             AXES.map((axis) => moveTo(axis, () => calc(read(CAMERA[axis]), 'MULTI', followOf(axis)))),
         ),
         when(compare(get(LX.bounds), 'EQUAL', value(1)), [clamp('x'), clamp('y')]),
@@ -726,14 +732,32 @@ function cameraLayerFollowFunction() {
                         ]),
                     ],
                 ),
-                ...refreshFoundLayer(),
+                call('camera-layers-refresh'),
             ]),
         ],
     });
 }
 
-function layeredSample() {
-    const mine = (offset) => cellAt(at(read(LAYER_AT), offset));
+const LAYER_MEMO = 'layer-index-base';
+const LAYER_INDEX = {
+    [ROW.ex]: 'layer-index-x',
+    [ROW.ey]: 'layer-index-y',
+    [ROW.ez]: 'layer-index-zoom',
+    [SIZE_ROW.zoom]: 'layer-index-size',
+};
+function layeredSample(direct = false) {
+    const mine = (offset) => cellAt(direct ? read(LAYER_INDEX[offset]) : at(read(LAYER_AT), offset));
+
+    const indices = direct
+        ? [
+              when(compare(read(LAYER_MEMO), 'NOT_EQUAL', read(LAYER_AT)), [
+                  ...Object.entries(LAYER_INDEX).map(([offset, key]) =>
+                      write(key, at(read(LAYER_AT), Number(offset))),
+                  ),
+                  write(LAYER_MEMO, read(LAYER_AT)),
+              ]),
+          ]
+        : [];
     const version = () => cellAt(read(LAYER_VERSION_AT));
     return [
         when(compare(read(SEEN_LAYER), 'NOT_EQUAL', version()), [
@@ -751,6 +775,7 @@ function layeredSample() {
                     ),
                 ),
             ]),
+            ...indices,
             write(SEEN_LAYER, version()),
             when(compare(read(FRAME_SIZE_ZOOM), 'NOT_EQUAL', mine(SIZE_ROW.zoom)), [
                 when(compare(size(), 'NOT_EQUAL', read(SEEN_SIZE)), [
@@ -780,7 +805,7 @@ const setLayerZoom = (percent) => [
         [setFoundCell(ROW.zoomPercent, value(1))],
     ),
     setFoundCell(ROW.zoom, calc(foundCell(ROW.zoomPercent), 'DIVIDE', value(100))),
-    ...refreshFoundLayer(),
+    call('camera-layers-refresh'),
 ];
 
 function cameraLayerAllFunctions() {
@@ -870,7 +895,7 @@ function cameraLayerAllFunctions() {
                 setFoundCell(LX.maxy, input('max-y')),
                 setFoundCell(LX.bounds, value(1)),
                 markLayer(),
-                ...refreshFoundLayer(),
+                call('camera-layers-refresh'),
             ],
         ),
         layerFunction(
@@ -880,7 +905,7 @@ function cameraLayerAllFunctions() {
                 inputs: [nameInput],
             },
             passAll('camera-clear-bounds', []),
-            [setFoundCell(LX.bounds, value(0)), markLayer(), ...refreshFoundLayer()],
+            [setFoundCell(LX.bounds, value(0)), markLayer(), call('camera-layers-refresh')],
         ),
 
         layerFunction(
@@ -897,7 +922,7 @@ function cameraLayerAllFunctions() {
                 inputs: [nameInput, numberInput('width', 100), numberInput('height', 60)],
             },
             passAll('camera-set-deadzone', ['width', 'height']),
-            [halfOf(LX.dzx, 'width'), halfOf(LX.dzy, 'height'), markLayer(), ...refreshFoundLayer()],
+            [halfOf(LX.dzx, 'width'), halfOf(LX.dzy, 'height'), markLayer(), call('camera-layers-refresh')],
         ),
 
         layerFunction(
@@ -989,7 +1014,7 @@ function cameraLayerPublicFunctions() {
                             [
                                 find(),
                                 when(found(), [
-                                    ...refreshFoundLayer(),
+                                    call('camera-layers-refresh'),
                                     write(LAYER_AT, read(LAYER_CACHE_BASE)),
                                     write(LAYER_VERSION_AT, foundRegionIndex(LAYER_VERSION)),
                                     write(SEEN_LAYER, cellAt(read(LAYER_VERSION_AT))),
@@ -1254,6 +1279,7 @@ function cameraLimitFunctions() {
 
         when(compare(calc(read(ZOOM_PERCENT), 'DIVIDE', value(100)), 'NOT_EQUAL', read(ZOOM)), [
             write(ZOOM, calc(read(ZOOM_PERCENT), 'DIVIDE', value(100))),
+            setCell(SCALED_ROWS, value(-1)),
             bump(),
             ...rebaseDelta(false),
         ]),
@@ -1419,6 +1445,15 @@ const privateFunction = (id, binding, body) =>
 
 const retiredFunction = (id) => privateFunction(id, 'package', []);
 
+const sampleShortcut = (light) => [
+    when(compare(read(FIXED), 'NOT_EQUAL', value(CUSTOM)), [
+        either(compare(read(FIXED), 'EQUAL', value(0)), exactPlainSample(), [
+            either(compare(read(FIXED), 'EQUAL', value(LAYERED)), layeredSample(true), [
+                either(compare(read(FIXED), 'EQUAL', value(1)), light ? [] : fixedSample(), layerSample()),
+            ]),
+        ]),
+    ]),
+];
 function cameraFunctions() {
     const publishTarget = AXES.map((axis) => write(TARGET[axis], world(axis)));
     return [
@@ -1433,7 +1468,7 @@ function cameraFunctions() {
                 { id: STEP_NEXT, name: '새 값', initial: value(0) },
                 ...AXES.map((axis) => ({ id: STEP_OLD[axis], name: `처음 ${axis}`, initial: value(0) })),
             ],
-            body: [...cameraStep(), syncChange(true), ...layerStep(), sharedDelta(), projectionStamp()],
+            body: [...cameraStep(), syncChange(true), ...layerStep(), sharedDelta()],
         }),
         privateFunction('camera-start', 'package', []),
 
@@ -1521,11 +1556,7 @@ function cameraFunctions() {
         ),
         ...cameraLimitFunctions(),
 
-        privateFunction('camera-sample-fixed', 'object', [
-            when(compare(read(FIXED), 'LESS', value(2)), [
-                either(compare(read(FIXED), 'EQUAL', value(0)), exactPlainSample(), fixedSample()),
-            ]),
-        ]),
+        privateFunction('camera-sample-fixed', 'object', sampleShortcut(false)),
 
         retiredFunction('camera-set-rate'),
         retiredFunction('camera-layer-object'),
@@ -1547,11 +1578,18 @@ function cameraFunctions() {
             when(compare(read(IS_CAMERA), 'EQUAL', value(1)), []),
         ]),
 
-        privateFunction('camera-sample-fixed-light', 'object', [
-            when(compare(read(FIXED), 'LESS', value(2)), [
-                either(compare(read(FIXED), 'EQUAL', value(0)), exactPlainSample(), []),
-            ]),
-        ]),
+        privateFunction('camera-sample-fixed-light', 'object', sampleShortcut(true)),
+
+        defineFunction({
+            id: 'camera-layers-refresh',
+            kind: 'normal',
+            binding: 'package',
+            visibility: 'private',
+            template: [{ text: 'camera-layers-refresh' }],
+            inputs: [],
+            locals: [{ id: STEP_NEXT, name: '새 값', initial: value(0) }],
+            body: refreshFoundLayer(),
+        }),
     ];
 }
 
@@ -1560,7 +1598,7 @@ export function buildOfficialCameraPackage() {
     return definePackage({
         package: {
             id: 'org.entryroot.official-camera',
-            version: '0.3.9',
+            version: '0.3.10',
             name: 'EntryRoot Camera',
             summary:
                 '카메라 오브젝트가 있는 곳이 화면 가운데가 되게 모든 오브젝트를 밀고(확대 배율만큼 키우고), 화면에 고정한 오브젝트는 그대로 둔다.',
@@ -1606,6 +1644,7 @@ export function buildOfficialCameraPackage() {
                     ...Array.from({ length: MAX_LAYERS }, () => value(-1)),
 
                     value(0),
+                    value(-1),
                     value(-1),
                 ],
             },
@@ -1735,6 +1774,13 @@ export function buildOfficialCameraPackage() {
                 initial: value(LAYER_VERSION + 1),
             },
             { id: SEEN_LAYER, kind: 'variable', name: 'EntryRoot 본 레이어 번호', initial: value(-1) },
+            { id: LAYER_MEMO, kind: 'variable', name: 'EntryRoot 맞춘 레이어 칸', initial: value(-1) },
+            ...Object.entries(LAYER_INDEX).map(([offset, id]) => ({
+                id,
+                kind: 'variable',
+                name: `EntryRoot 레이어 참조 ${offset}`,
+                initial: value(0),
+            })),
         ],
         provides: [
             ...AXES.map((axis) => ({ capability: `entryroot.camera.frame-${axis}/v1`, state: FRAME[axis] })),

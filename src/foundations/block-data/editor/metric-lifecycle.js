@@ -33,6 +33,93 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('metric-lifecyc
             artifactOwner?.contract !== 'entryroot.artifact-compiler/1'
         )
             return false;
+        let controller = bindMetricEngine(engine, packageStates);
+
+        artifactOwner.register({
+            id: 'entryroot.sample-shortcut/v1',
+            immutable: true,
+
+            backup(artifact) {
+                return applySampleShortcutsToArtifact(artifact, controller.packageStates, null, true)
+                    .artifact;
+            },
+            transform(artifact) {
+                try {
+                    return applySampleShortcutsToArtifact(
+                        artifact,
+                        controller.packageStates,
+                        loadedSamplePaths(),
+                    );
+                } catch (error) {
+                    return {
+                        artifact,
+                        detail: { status: 'FAILED', code: error?.message || 'SAMPLE_SHORTCUT_FAILED' },
+                    };
+                }
+            },
+            reproject(artifact, context) {
+                const current = globalThis.Entry?.engine;
+                if (typeof current?.fireEvent !== 'function') return { artifact, changed: false };
+                if (current.fireEvent.__entryRootObjectMetricController !== controller) {
+                    controller = bindMetricEngine(current, controller.packageStates);
+                }
+                const rows = context?.deferNativeDefaults && loadedSamplePaths() ? null : [];
+                try {
+                    const result = stripSampleShortcutsFromArtifact(artifact, controller.packageStates, rows);
+                    return rows ? { ...result, detail: { rows } } : result;
+                } catch {
+                    return { artifact, changed: false };
+                }
+            },
+            report: reportSamplePaths,
+        });
+
+        artifactOwner.register({
+            id: 'entryroot.sample-thread-dedupe/v1',
+            immutable: true,
+            savedForm: true,
+            transform: (artifact) => ({ artifact }),
+            reproject(artifact) {
+                try {
+                    return dedupeSampleThreadsInArtifact(artifact, controller.packageStates);
+                } catch {
+                    return { artifact, changed: false };
+                }
+            },
+        });
+        return artifactOwner.register({
+            id: 'entryroot.object-metric-sync/v1',
+            immutable: true,
+            transform(artifact) {
+                const stamp = controller.memoLive === false ? null : liveMetricStamp(controller.states);
+                if (stamp === null || stamp !== controller.syncedStamp) {
+                    try {
+                        controller.last = synchronizeLiveObjectMetrics(controller.states);
+                        controller.syncedStamp = stamp;
+                    } catch (error) {
+                        controller.syncedStamp = null;
+                        controller.last = {
+                            status: 'FAILED',
+                            code: error?.message || 'ENTRY_OBJECT_METRIC_SYNC_FAILED',
+                        };
+                    }
+                }
+                const synced = synchronizeObjectMetricProject(artifact, controller.states);
+                const aligned = alignUnservedProviderReadsSafely(synced.project, controller.states);
+                const changed = synced.changed + aligned.changed;
+                return {
+                    artifact: aligned.project,
+                    detail: {
+                        status: changed ? 'SYNCHRONIZED' : 'UNCHANGED',
+                        changed,
+                        ...(aligned.failed ? { alignment: aligned.failed } : {}),
+                    },
+                };
+            },
+        });
+    };
+
+    const bindMetricEngine = (engine, packageStates) => {
         const states = [...(packageStates?.values?.() || [])];
         let controller = engine.fireEvent.__entryRootObjectMetricController;
         if (!controller) {
@@ -101,84 +188,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('metric-lifecyc
             controller.states = states;
             controller.packageStates = packageStates;
         }
-
-        artifactOwner.register({
-            id: 'entryroot.sample-shortcut/v1',
-            immutable: true,
-
-            backup(artifact) {
-                return applySampleShortcutsToArtifact(artifact, controller.packageStates, null, true)
-                    .artifact;
-            },
-            transform(artifact) {
-                try {
-                    return applySampleShortcutsToArtifact(
-                        artifact,
-                        controller.packageStates,
-                        loadedSamplePaths(),
-                    );
-                } catch (error) {
-                    return {
-                        artifact,
-                        detail: { status: 'FAILED', code: error?.message || 'SAMPLE_SHORTCUT_FAILED' },
-                    };
-                }
-            },
-            reproject(artifact, context) {
-                const rows = context?.deferNativeDefaults && loadedSamplePaths() ? null : [];
-                try {
-                    const result = stripSampleShortcutsFromArtifact(artifact, controller.packageStates, rows);
-                    return rows ? { ...result, detail: { rows } } : result;
-                } catch {
-                    return { artifact, changed: false };
-                }
-            },
-            report: reportSamplePaths,
-        });
-
-        artifactOwner.register({
-            id: 'entryroot.sample-thread-dedupe/v1',
-            immutable: true,
-            savedForm: true,
-            transform: (artifact) => ({ artifact }),
-            reproject(artifact) {
-                try {
-                    return dedupeSampleThreadsInArtifact(artifact, controller.packageStates);
-                } catch {
-                    return { artifact, changed: false };
-                }
-            },
-        });
-        return artifactOwner.register({
-            id: 'entryroot.object-metric-sync/v1',
-            immutable: true,
-            transform(artifact) {
-                const stamp = controller.memoLive === false ? null : liveMetricStamp(controller.states);
-                if (stamp === null || stamp !== controller.syncedStamp) {
-                    try {
-                        controller.last = synchronizeLiveObjectMetrics(controller.states);
-                        controller.syncedStamp = stamp;
-                    } catch (error) {
-                        controller.syncedStamp = null;
-                        controller.last = {
-                            status: 'FAILED',
-                            code: error?.message || 'ENTRY_OBJECT_METRIC_SYNC_FAILED',
-                        };
-                    }
-                }
-                const synced = synchronizeObjectMetricProject(artifact, controller.states);
-                const aligned = alignUnservedProviderReadsSafely(synced.project, controller.states);
-                const changed = synced.changed + aligned.changed;
-                return {
-                    artifact: aligned.project,
-                    detail: {
-                        status: changed ? 'SYNCHRONIZED' : 'UNCHANGED',
-                        changed,
-                        ...(aligned.failed ? { alignment: aligned.failed } : {}),
-                    },
-                };
-            },
-        });
+        return controller;
     };
 
     let accessOwnerReconcileAttempted = null;

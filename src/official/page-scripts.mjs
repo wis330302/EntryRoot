@@ -13,6 +13,8 @@ export const MAIN_WORLD_SCRIPTS = Object.freeze(
         ['foundation', 'foundations/block-data/flow-choice.js'],
         ['foundation', 'foundations/block-data/value-choice.js'],
         ['official', 'official/physics/displacement.js'],
+        ['official', 'official/camera/layer-update-data.js'],
+        ['official', 'official/camera/layer-update.js'],
         ['foundation', 'entry/progress-main.js'],
         ['official', 'official/time/portable-repeat.js'],
         ['official', 'official/time/control-forms.js'],
@@ -82,6 +84,7 @@ export const MAIN_WORLD_SCRIPTS = Object.freeze(
         ['foundation', 'foundations/block-data/editor/placement.js'],
         ['foundation', 'foundations/block-data/editor/palette-actions.js'],
         ['foundation', 'foundations/block-data/editor/presentation.js'],
+        ['foundation', 'foundations/block-data/editor/tool-actions.js'],
         ['foundation', 'foundations/block-data/editor/transport.js'],
         ['foundation', 'foundation/page-api.js'],
     ].map(([tier, path]) => Object.freeze({ tier, path })),
@@ -102,6 +105,7 @@ export const ISOLATED_WORLD_SCRIPTS = Object.freeze(
 
 const shared = ({ tier, path }) =>
     tier === 'foundation' &&
+    path !== 'foundations/block-data/editor/tool-actions.js' &&
     (path.startsWith('foundation/') ||
         path.startsWith('foundations/block-data/') ||
         path.startsWith('entry/'));

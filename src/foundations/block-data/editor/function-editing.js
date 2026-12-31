@@ -456,11 +456,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
         savedFormExpansion = { isCurrent, promise };
         return promise;
     };
-    const ensureSavedFormEditBoundary = () => {
-        const Entry = globalThis.Entry;
-        const prototype = Entry?.Commander?.prototype;
-        if (typeof Entry?.do !== 'function' || typeof prototype?.do !== 'function') return false;
-        const menu = pluginMenu();
+    const ensurePaletteCloneBoundary = (menu) => {
         const clone = menu?.cloneToGlobal;
         if (typeof clone !== 'function') return false;
 
@@ -477,6 +473,21 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
                     void expandSavedFormForEdit();
                     return;
                 }
+
+                const view = this === menu && !menu._boardBlockView && menu.dragBlock;
+                const block = view?.block;
+                if (
+                    view?.isInBlockMenu &&
+                    view.display !== false &&
+                    block?.view === view &&
+                    Number.isFinite(view.x) &&
+                    Number.isFinite(view.y) &&
+                    (block.x !== view.x || block.y !== view.y) &&
+                    (menu.__entryRootDesiredBlockTypes?.has(block.type) ||
+                        String(block.category || '').startsWith('erplugin_'))
+                ) {
+                    block._updatePos?.();
+                }
                 return Reflect.apply(clone, this, args);
             };
             Object.defineProperties(wrapped, {
@@ -485,6 +496,14 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
             });
             menu.cloneToGlobal = wrapped;
         }
+        return true;
+    };
+    const ensureSavedFormEditBoundary = () => {
+        const Entry = globalThis.Entry;
+        const prototype = Entry?.Commander?.prototype;
+        if (typeof Entry?.do !== 'function' || typeof prototype?.do !== 'function') return false;
+        const menu = pluginMenu();
+        if (!ensurePaletteCloneBoundary(menu)) return false;
         const safe = new Set(
             SAVED_FORM_SAFE_COMMANDS.map((name) => Entry.STATIC?.COMMAND_TYPES?.[name]).filter(
                 (type) => type !== undefined,
@@ -673,6 +692,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('function-editi
         const current = Entry?.Func?.registerFunction;
         const menu = Entry?.getMainWS?.()?.getBlockMenu?.();
         if (typeof current !== 'function' || !menu?.code?.getThreadsByCategory) return false;
+        if (typeof menu.cloneToGlobal === 'function') ensurePaletteCloneBoundary(menu);
         if (
             current.__entryRootPluginPaletteBoundary === true &&
             typeof current.__entryRootOriginalRegisterFunction !== 'function'

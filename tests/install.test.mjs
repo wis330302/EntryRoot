@@ -5,6 +5,50 @@ import test from 'node:test';
 import { checkFiles } from '../scripts/check-files.mjs';
 
 const base = new URL('../dist/', import.meta.url);
+test('데이터 검토 결과는 파일과 검사 기준이 같을 때만 재사용한다', async () => {
+    const { createDataAdmissions } = await import(new URL('foundation/data-admissions.mjs', base));
+    let catalog = 'first', calls = 0;
+    const cache = createDataAdmissions({
+        canReuse: result => result.kind === 'data',
+        trustDigest: async () => catalog,
+        admit: async bytes => {
+            calls++;
+            if (bytes[1] === 99) throw Error('invalid');
+            return Object.freeze({ state: 'ADMITTED_FOR_REVIEW', kind: bytes[1] === 77 ? 'code' : 'data',
+                sourceDigest: String(bytes[0]), catalogDigest: catalog, calls });
+        },
+    });
+    const source = (n, flag = 0) => ({ bytes: Uint8Array.of(n, flag), sourceDigest: String(n) });
+    const file = source(1);
+    const first = await cache.read(file);
+    assert.equal(await cache.read(source(1)), first);
+    file.bytes[1] = 99;
+    await assert.rejects(cache.read(file), /invalid/);
+    await assert.rejects(cache.read(file), /invalid/);
+    assert.equal(calls, 3);
+    const next = await cache.read(source(1));
+    assert.notEqual(next, first);
+    const checked = await cache.read(source(1), true);
+    assert.notEqual(checked, next);
+    catalog = 'second';
+    const current = await cache.read(source(1));
+    assert.notEqual(current, checked);
+    assert.equal(current.catalogDigest, catalog);
+    cache.forget('1');
+    assert.notEqual(await cache.read(source(1)), current);
+    assert.notEqual(await cache.read(source(2, 77)), await cache.read(source(2, 77)));
+    const old = await cache.read(source(3));
+    for (let i = 4; i <= 19; i++) await cache.read(source(i));
+    assert.notEqual(await cache.read(source(3)), old);
+    const large = { bytes: new Uint8Array(8 * 1024 * 1024 + 1), sourceDigest: '0' };
+    assert.notEqual(await cache.read(large), await cache.read(large));
+    const mutable = source(20);
+    const pending = cache.read(mutable);
+    mutable.bytes[1] = 99;
+    const prior = await pending;
+    assert.equal(await cache.read(source(20)), prior);
+    await assert.rejects(cache.read(mutable), /invalid/);
+});
 const read = (file) => readFileSync(new URL(file, base));
 const manifest = JSON.parse(read('manifest.json'));
 assert.ok(!manifest.options_ui && !manifest.options_page);
@@ -22,6 +66,7 @@ const coordinate = document.package.id + '@' + document.package.version;
 
 let projectDigest = '1'.repeat(64);
 const db = new Map();
+const selections = new Map();
 globalThis.IDBKeyRange = { bound: (lower, upper) => ({ lower, upper }) };
 function complete(result, transaction) {
     const request = { result };
@@ -35,7 +80,7 @@ globalThis.indexedDB = {
     open: () =>
         complete({
             transaction(name) {
-                const table = name === 'packages' ? db : new Map();
+                const table = name === 'packages' ? db : name === 'surface-selections' ? selections : new Map();
                 const tx = {
                     objectStore: () => ({
                         getAll: (range) =>
@@ -48,7 +93,7 @@ globalThis.indexedDB = {
                             ),
                         get: (k) => complete(table.get(k), tx),
                         put(r) {
-                            table.set(r.coordinate ?? r.slot, structuredClone(r));
+                            table.set(name === 'surface-selections' ? r.slot : r.coordinate, structuredClone(r));
                             if (name !== 'packages') queueMicrotask(() => tx.oncomplete?.());
                         },
                         delete: (k) => table.delete(k),
@@ -59,6 +104,25 @@ globalThis.indexedDB = {
             },
         }),
 };
+test('다른 탭이 선택한 값이 있으면 일괄 적용으로 나머지 항목도 덮지 않는다', async () => {
+    const { fillSurfaceSelectionRecords, writeSurfaceSelectionRecord, listSurfaceSelectionRecords } =
+        await import(new URL('foundation/package-store.mjs', base));
+    const choice = name => ({
+        slot: 'entryroot.block.option.' + name, native: false, coordinate: 'dev.example.a@1.0.0',
+        contributionId: name, sourceDigest: '2'.repeat(64),
+    });
+    const rows = [choice('locate_x'), choice('locate_y')];
+    await assert.rejects(fillSurfaceSelectionRecords([rows[0], rows[0]], []), /INVALID/);
+    await assert.rejects(fillSurfaceSelectionRecords([{ ...rows[0], slot: 'other' }], []), /INVALID/);
+    const other = { ...rows[1], coordinate: 'dev.example.b@1.0.0', sourceDigest: '3'.repeat(64) };
+    await writeSurfaceSelectionRecord(other);
+    await assert.rejects(fillSurfaceSelectionRecords(rows, []), /STALE/);
+    assert.deepEqual(await listSurfaceSelectionRecords(), [other]);
+    selections.clear();
+    await fillSurfaceSelectionRecords(rows, []);
+    assert.deepEqual(await listSurfaceSelectionRecords(), rows);
+    selections.clear();
+});
 const root = new URL('chrome-extension://' + 'a'.repeat(32) + '/');
 const tab = { id: 7, windowId: 2, url: 'https://playentry.org/ws/new' };
 let bind,
@@ -382,10 +446,25 @@ await test('ERP를 검토하고 승인한 후에만 해당 편집기에서 실�
     assert.equal(dataReview.info.kind, 'function-data');
     assert.ok((await dataReview.review('CONFIRM_REVIEW')).ok);
     assert.deepEqual(notices, [
+        { id: 7, data: { kind: 'entryroot/editor-labels', labels: [] }, target: { documentId: 'editor' } },
         { id: 7, data: { kind: 'entryroot/surface-refresh' }, target: { documentId: 'editor' } },
         { id: 8, data: { kind: 'entryroot/block-refresh' }, target: { documentId: 'second-editor' } },
     ]);
     assert.equal((await open()).items[0].code, undefined);
     await enter('data-only');
     assert.equal(calls.length, 3);
+    const stored = [...db.values()][0];
+    const original = stored.bytes.slice(0);
+    new Uint8Array(stored.bytes)[0] = 0;
+    const broken = (await open()).items[0];
+    assert.ok(broken.diagnosticCode);
+    assert.equal(broken.reviewable, false);
+    stored.bytes = original;
+    assert.equal((await open()).items[0].diagnosticCode, '');
+    assert.ok((await (await open()).index('REMOVE_PACKAGE', { coordinate: stored.coordinate })).ok);
+    assert.equal((await open()).items.length, 0);
+    const reindex = (await open()).index;
+    const reinstall = await command(reindex, (await upload(reindex, data)).result.items[0]);
+    assert.ok((await reinstall.review('CONFIRM_REVIEW')).ok);
+    assert.deepEqual(Buffer.from(db.get(stored.coordinate).bytes), data);
 });

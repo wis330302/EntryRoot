@@ -1,0 +1,17 @@
+{
+  "OFFICIAL_PRESENTATION_ARCHIVE_PREFIXES": {
+    "0d1becd56f9f7e0e206ce80c84679a9263ffbef881f1e216537589e7634eed0a": "fa5424e161d089704110fdaa"
+  },
+  "OFFICIAL_PRESENTATION_DELTAS": [
+    {
+      "baseDigest": "4aee6731a9f1b4b17b0aad16904e6f6ad1a7ac6c64f6512b1dcb40d8555e4c4b",
+      "sourceDigest": "0d1becd56f9f7e0e206ce80c84679a9263ffbef881f1e216537589e7634eed0a",
+      "presentationDigest": "9f63164777f17a844ca123cef9f647355d10fb79647e2bd65b99b6986e50a7cb",
+      "length": 1841831,
+      "patchDigest": "426b5a4e819a70069b9255a83522b6102a257552b1fd320f63d132913d3efaa6",
+      "pack": "4aee6731a9f1b4b17b0aad16904e6f6ad1a7ac6c64f6512b1dcb40d8555e4c4b",
+      "offset": 0,
+      "size": 10392
+    }
+  ]
+}

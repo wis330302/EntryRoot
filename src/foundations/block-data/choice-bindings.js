@@ -12,12 +12,12 @@
     };
     const own = (provider) =>
         provider &&
-        Number.isInteger(provider.index) &&
+        (provider.index === undefined || Number.isInteger(provider.index)) &&
         /^ers0r[0-9a-f]{24}[0-9a-z]{4}$/.test(String(provider.entryId))
             ? {
                   prefix: provider.entryId.slice(5, 29),
                   suffix: provider.entryId.slice(-4),
-                  index: provider.index,
+                  ...(provider.index === undefined ? { kind: 'variable' } : { index: provider.index }),
               }
             : null;
     const shared = (provider) =>

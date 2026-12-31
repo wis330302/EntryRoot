@@ -761,6 +761,11 @@ chrome.runtime.onMessage.addListener((message, sender) => {
     if (sender.id === chrome.runtime.id && message?.kind === 'entryroot/close-ui') {
         closeSurface();
     }
+    if (sender.id === chrome.runtime.id && message?.kind === 'entryroot/block-refresh') {
+        hostPromise = null;
+        presentationStanding = false;
+        schedulePresentation(0);
+    }
 });
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';

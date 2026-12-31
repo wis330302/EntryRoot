@@ -167,8 +167,14 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation-v
                 !exactOptionalKeys(
                     item,
                     ['categories', 'plan', 'inputWidgets', 'functionChoices'],
-                    ['flowChoices', 'inputBindings', 'nameCollections', 'palette'],
+                    ['flowChoices', 'inputBindings', 'nameCollections', 'palette', 'inactiveNativeTypes'],
                 ) ||
+                (item.inactiveNativeTypes !== undefined &&
+                    (!Array.isArray(item.inactiveNativeTypes) ||
+                        item.inactiveNativeTypes.length > 16 ||
+                        item.inactiveNativeTypes.some(
+                            (type) => typeof type !== 'string' || !localIdPattern.test(type),
+                        ))) ||
                 !Array.isArray(item.categories) ||
                 !Array.isArray(item.inputWidgets) ||
                 !Array.isArray(item.functionChoices) ||
@@ -328,7 +334,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation-v
                     ? value[languageType]
                     : has(value, fallbackType)
                       ? value[fallbackType]
-                      : null;
+                      : value.en;
             const choiceFunctions = new Set();
             const functionChoices = item.functionChoices.map((descriptor) => {
                 if (
@@ -453,7 +459,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation-v
                     !exactKeys(descriptor, ['nativeBlock', 'template', 'options', 'inputs']) ||
                     !localIdPattern.test(descriptor.nativeBlock) ||
                     flowNativeTypes.has(descriptor.nativeBlock) ||
-                    !schema ||
+                    schema?.skeleton !== 'basic' ||
                     !Array.isArray(schema.params) ||
                     !Array.isArray(schema.statements) ||
                     schema.statements.length !== 0 ||
@@ -496,7 +502,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation-v
                         Object.keys(input).some((key) => !['input', 'offset', 'scale'].includes(key)) ||
                         (input.offset === undefined && input.scale === undefined) ||
                         !Number.isInteger(index) ||
-                        schema.params[index]?.type !== 'Block'
+                        schema.params[index]?.type !== 'Block' ||
+                        schema.params[index].accept?.toLowerCase() === 'boolean'
                     ) {
                         throw new Error('PRESENTATION_FLOW_CHOICE_INVALID');
                     }
@@ -588,90 +595,97 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation-v
                     options,
                 };
             };
+            const readChoice = (descriptor) => {
+                if (descriptor?.kind !== 'adapter' && descriptor && !has(descriptor, 'template')) {
+                    const schema = globalThis.Entry?.block?.[descriptor.nativeBlock];
+                    const text = schema?.template || globalThis.Lang?.template?.[descriptor.nativeBlock];
+                    if (typeof text !== 'string' || !Array.isArray(schema?.params)) return null;
+                    const source = withAdapterChoiceField(text, schema.params);
+                    descriptor = { ...descriptor, template: { ko: source, en: source } };
+                }
+
+                if (Object.hasOwn(descriptor || {}, 'inputs')) {
+                    return frameFlowChoice(descriptor);
+                }
+                if (descriptor?.kind === 'adapter') {
+                    return adapterFlowChoice(descriptor);
+                }
+                const provider =
+                    item.plan.provides?.filter((claim) => claim.capability === descriptor?.capability) || [];
+                const schema = globalThis.Entry?.block?.[descriptor?.nativeBlock];
+                if (
+                    !exactKeys(descriptor, ['nativeBlock', 'capability', 'template', 'options']) ||
+                    !localIdPattern.test(descriptor.nativeBlock) ||
+                    flowNativeTypes.has(descriptor.nativeBlock) ||
+                    typeof descriptor.capability !== 'string' ||
+                    provider.length !== 1 ||
+                    provider[0].kind !== 'variable' ||
+                    provider[0].binding !== 'package' ||
+                    !['wait_second', 'repeat_basic', 'repeat_inf', 'repeat_while_true'].includes(
+                        descriptor.nativeBlock,
+                    ) ||
+                    !schema ||
+                    !Array.isArray(schema.params) ||
+                    !Array.isArray(schema.statements) ||
+                    !validLocalized(descriptor.template, true) ||
+                    !Array.isArray(descriptor.options) ||
+                    descriptor.options.length < 2 ||
+                    descriptor.options.length > 8
+                ) {
+                    throw new Error('PRESENTATION_FLOW_CHOICE_INVALID');
+                }
+                const values = new Set();
+                const options = descriptor.options.map((option) => {
+                    if (
+                        !exactKeys(option, ['value', 'labels']) ||
+                        !localIdPattern.test(option.value) ||
+                        values.has(option.value) ||
+                        !validLocalized(option.labels)
+                    ) {
+                        throw new Error('PRESENTATION_FLOW_CHOICE_INVALID');
+                    }
+                    values.add(option.value);
+                    return { value: option.value, label: localized(option.labels) };
+                });
+                if (!values.has('default') || options.some((option) => typeof option.label !== 'string')) {
+                    throw new Error('PRESENTATION_FLOW_CHOICE_INVALID');
+                }
+                const modeField = schema.params.length + 1;
+                const expectedFields = [
+                    ...Array.from({ length: schema.def?.params?.length || 0 }, (_, index) => index + 1),
+                    modeField,
+                ];
+                if (
+                    Object.values(descriptor.template).some((text) => {
+                        const fields = [...text.matchAll(/%([1-9]\d*)/g)]
+                            .map((match) => Number(match[1]))
+                            .sort((a, b) => a - b);
+                        return canonical(fields) !== canonical(expectedFields);
+                    })
+                )
+                    throw new Error('PRESENTATION_FLOW_CHOICE_INVALID');
+                flowNativeTypes.add(descriptor.nativeBlock);
+                return {
+                    nativeBlock: descriptor.nativeBlock,
+                    capability: descriptor.capability,
+                    scaleEntryId: provider[0].entryId,
+                    scaleKind: provider[0].index === undefined ? 'variable' : 'list',
+                    ...(provider[0].index === undefined
+                        ? {}
+                        : {
+                              scaleIndex: provider[0].index,
+                          }),
+                    template: localized(descriptor.template),
+                    options,
+                };
+            };
             const flowChoices = (item.flowChoices || [])
                 .map((descriptor) => {
-                    if (Object.hasOwn(descriptor || {}, 'inputs')) {
-                        try {
-                            return frameFlowChoice(descriptor);
-                        } catch {
-                            return null;
-                        }
+                    try {
+                        return readChoice(descriptor);
+                    } catch {
+                        return null;
                     }
-                    if (descriptor?.kind === 'adapter') {
-                        try {
-                            return adapterFlowChoice(descriptor);
-                        } catch {
-                            return null;
-                        }
-                    }
-                    const provider =
-                        item.plan.provides?.filter((claim) => claim.capability === descriptor?.capability) ||
-                        [];
-                    const schema = globalThis.Entry?.block?.[descriptor?.nativeBlock];
-                    if (
-                        !exactKeys(descriptor, ['nativeBlock', 'capability', 'template', 'options']) ||
-                        !localIdPattern.test(descriptor.nativeBlock) ||
-                        flowNativeTypes.has(descriptor.nativeBlock) ||
-                        typeof descriptor.capability !== 'string' ||
-                        provider.length !== 1 ||
-                        provider[0].kind !== 'variable' ||
-                        !schema ||
-                        !Array.isArray(schema.params) ||
-                        !Array.isArray(schema.statements) ||
-                        !validLocalized(descriptor.template, true) ||
-                        !Array.isArray(descriptor.options) ||
-                        descriptor.options.length < 2 ||
-                        descriptor.options.length > 8
-                    ) {
-                        throw new Error('PRESENTATION_FLOW_CHOICE_INVALID');
-                    }
-                    const values = new Set();
-                    const options = descriptor.options.map((option) => {
-                        if (
-                            !exactKeys(option, ['value', 'labels']) ||
-                            !localIdPattern.test(option.value) ||
-                            values.has(option.value) ||
-                            !validLocalized(option.labels)
-                        ) {
-                            throw new Error('PRESENTATION_FLOW_CHOICE_INVALID');
-                        }
-                        values.add(option.value);
-                        return { value: option.value, label: localized(option.labels) };
-                    });
-                    if (
-                        !values.has('default') ||
-                        options.some((option) => typeof option.label !== 'string')
-                    ) {
-                        throw new Error('PRESENTATION_FLOW_CHOICE_INVALID');
-                    }
-                    const modeField = schema.params.length + 1;
-                    const expectedFields = [
-                        ...Array.from({ length: schema.def?.params?.length || 0 }, (_, index) => index + 1),
-                        modeField,
-                    ];
-                    if (
-                        Object.values(descriptor.template).some((text) => {
-                            const fields = [...text.matchAll(/%([1-9]\d*)/g)]
-                                .map((match) => Number(match[1]))
-                                .sort((a, b) => a - b);
-                            return canonical(fields) !== canonical(expectedFields);
-                        })
-                    )
-                        throw new Error('PRESENTATION_FLOW_CHOICE_INVALID');
-                    flowNativeTypes.add(descriptor.nativeBlock);
-                    return {
-                        nativeBlock: descriptor.nativeBlock,
-                        capability: descriptor.capability,
-                        scaleEntryId: provider[0].entryId,
-                        scaleKind: provider[0].index === undefined ? 'variable' : 'list',
-                        ...(provider[0].index === undefined
-                            ? {}
-                            : {
-                                  scaleIndex: provider[0].index,
-                              }),
-                        template: localized(descriptor.template),
-                        options,
-                    };
                 })
                 .filter(Boolean);
             const hiddenChoiceFunctions = new Set(
@@ -733,6 +747,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation-v
                     inputWidgets: item.inputWidgets,
                     functionChoices,
                     flowChoices,
+                    inactiveNativeTypes: item.inactiveNativeTypes || [],
                     inputBindings: item.inputBindings || [],
                     nameCollections: item.nameCollections || [],
                 })),
@@ -745,6 +760,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation-v
             inputWidgets: item.inputWidgets,
             functionChoices: item.functionChoices,
             flowChoices: item.flowChoices,
+            inactiveNativeTypes: item.inactiveNativeTypes,
             inputBindings: item.inputBindings,
             nameCollections: item.nameCollections,
         }));

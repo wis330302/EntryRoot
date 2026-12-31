@@ -2,6 +2,7 @@
 
 import { admitPackage, canonicalizeJson } from '../../foundation/admission.mjs';
 import { CATALOG, describeCommit } from '../../foundation/catalog.mjs';
+import { reviewFeatures } from './editor-tools.mjs';
 
 export const BLOCK_DATA_FOUNDATION_ID = 'org.entryroot.foundation.block-data';
 export const BLOCK_DATA_PROFILE = 'entryroot.block-data/1';
@@ -38,7 +39,6 @@ export function createFoundationProvider(descriptor) {
             ) {
                 invalid('BLOCK_DATA_PACKAGE_MISMATCH');
             }
-
             const admitted = await admitPackage(new TextEncoder().encode(canonicalizeJson(data, true)), {
                 catalog: CATALOG,
                 catalogDigest: '',
@@ -81,6 +81,8 @@ export function createFoundationProvider(descriptor) {
         },
         reviewResource(profile, data) {
             if (profile !== BLOCK_DATA_PROFILE) invalid('BLOCK_DATA_PROFILE_INVALID');
+            const features = reviewFeatures(data);
+            if (!data.functions.length) return [{ title: '편집기 도구', items: features }];
             return [
                 {
                     title: '제공할 블록',
@@ -94,6 +96,7 @@ export function createFoundationProvider(descriptor) {
                         '설치와 탭 열기는 작품을 바꾸지 않습니다. 첫 블록 배치에서 필요한 순정 함수가 만들어집니다.',
                     ],
                 },
+                ...(features.length ? [{ title: '사용하는 기능', items: features }] : []),
             ];
         },
     });

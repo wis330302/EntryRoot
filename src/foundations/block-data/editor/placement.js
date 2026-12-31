@@ -40,6 +40,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('placement', (b
         candidateOrderFunctions,
         prepareCandidate,
         savedAliases,
+        migrateLegacyHostServices,
     } = bindings;
 
     const reconnectUse = function reconnectUse(use) {
@@ -540,13 +541,22 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('placement', (b
         return !pending.size;
     };
 
-    const reinstallOldPackages = async (isCurrent = () => true) => {
+    const reinstallOldPackages = async (isCurrent = () => true, approved = null) => {
         const menu = globalThis.Entry?.getMainWS?.()?.getBlockMenu?.();
         const states = [...(menu?.__entryRootPendingPackages?.values?.() || [])];
         const context = {
+            approved,
             plans: states.map((state) => ({
                 packageId: state.plan.package.id,
                 prefix: packagePrefix(state.plan),
+
+                preparedModel:
+                    approved &&
+                    ((id) => {
+                        const model = state.models?.find((item) => item.id === id);
+                        const content = model && state.functions.get(id)?.content?.toJSON?.();
+                        return content ? { ...model, content: JSON.stringify(content) } : null;
+                    }),
                 functions: state.plan.functions.map((model) => ({
                     id: model.id,
                     sourceId: model.sourceId,
@@ -592,7 +602,17 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('placement', (b
                     if (!items.length) continue;
 
                     if (refreshLazyPackagePlan(state) === 'FAILED') return false;
-                    await healUnboundFunctionBlocks(state, owners, items, true);
+
+                    const migration = state.plan.hostServices?.length
+                        ? migrateLegacyHostServices(state)
+                        : 'NO_CHANGE';
+                    if (migration === 'FAILED') return false;
+                    await healUnboundFunctionBlocks(
+                        state,
+                        owners,
+                        migration === 'MIGRATED' ? unboundBlocks(state) : items,
+                        true,
+                    );
                 }
                 return (
                     isCurrent() &&

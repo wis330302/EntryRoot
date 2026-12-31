@@ -18,6 +18,11 @@
     <section id="editor-mode" class="surface-selections" hidden>
       <h2>모드 선택</h2>
     </section>
+    <section id="block-update" class="surface-selections" hidden>
+      <h2>이 작품의 이전 블록</h2>
+      <p class="notice" id="block-update-status" role="status">저장된 버전을 유지하고 있습니다. 새 버전으로 바꾸면 움직임이 달라질 수 있습니다.</p>
+      <button id="block-update-choose" class="secondary-button" type="button">블록 업데이트</button>
+    </section>
     <details id="creator" class="surface-selections" hidden>
       <summary style="cursor:pointer;font-weight:700">내 블록 만들기</summary>
       <form id="collection" style="display:grid;gap:16px;margin-top:16px">
@@ -25,16 +30,42 @@
           <input id="collection-name" type="text" required value="내블록" placeholder="공백 없이 1~5자">
         </label>
         <div>
-          <p class="notice" style="margin-bottom:4px">계산식의 x와 y는 블록에 숫자를 넣는 칸이 됩니다. 숫자만 적으면 입력 칸 없이 동작합니다.</p>
-          <p class="notice" style="margin-bottom:0">예를 들어 평균을 구하려면 값 돌려주기를 고르고 (x + y) / 2를 입력하세요.</p>
+          <p class="notice" style="margin-bottom:4px">x, y, z, a, b, c는 입력 칸이 됩니다. 위치를 정하려면 x + 10, y처럼 두 값을 쉼표로 나눠 주세요.</p>
+          <p class="notice" style="margin-bottom:4px">평균은 (x + y) / 2, 거리는 sqrt(x*x + y*y), 글자는 "안녕"처럼 입력하세요.</p>
+          <button id="formula-help" type="button" class="secondary-button" aria-expanded="false" aria-controls="formula-list">계산식 도움말</button>
+          <div id="formula-list" hidden class="notice" style="margin:12px 0 0;overflow-wrap:anywhere">
+            <p>사칙연산과 나머지(%), 비교(&gt;, &lt;, &gt;=, &lt;=, ==, !=), 그리고(&amp;&amp;), 또는(||), 부정(!)을 씁니다. 각도는 도 단위입니다.</p>
+            <p>값 돌려주기에 x &gt; y를 쓰면 판단 블록을 만듭니다. 조건이 참이면 위 동작들을 반복하고, 거짓이면 ‘다른 경우’의 동작을 한 번씩 실행합니다.</p>
+            <p>memory는 같은 모음이 저장한 기억값, items는 기록 목록의 항목 수입니다. 기억값은 0에서 시작합니다.</p>
+            <p>item(1)은 첫 번째 기록입니다. has(x)는 기록 중에 x가 있는지 판단합니다. 순번이 잘못되면 읽기는 0을 반환하고 수정은 건너뜁니다.</p>
+            <p>예를 들어 selfx()는 실행 중인 자신의 x 좌표, mousey()는 마우스의 y 좌표입니다.</p>
+            <div id="formula-functions"></div>
+          </div>
         </div>
         <div id="block-rows" style="display:grid;gap:16px"></div>
         <template id="block-row">
+          <div style="display:grid;gap:4px;min-width:0">
+            <div style="display:flex;flex-wrap:wrap;align-items:end;gap:4px">
+              <label style="flex:1">블록 이름<input required name="name" type="text" maxlength="256" placeholder="블록 이름"></label>
+              <label>동작<select name="action"></select></label>
+              <label style="flex:1">계산식<input name="formula" type="text" maxlength="1024" spellcheck="false"></label>
+              <button type="button" class="secondary-button" name="remove">삭제</button>
+            </div>
+            <div data-steps style="display:grid;gap:4px"></div>
+            <div data-command hidden style="display:flex;flex-wrap:wrap;align-items:end;gap:4px">
+              <button type="button" name="add-step" class="secondary-button">동작 추가</button>
+              <label style="flex:1">조건 (선택)<input name="condition" type="text" maxlength="1024" placeholder="x &gt; 0" spellcheck="false"></label>
+              <label style="flex:1">반복 횟수 (선택)<input name="times" type="text" maxlength="1024" placeholder="1" spellcheck="false"></label>
+              <button type="button" name="add-else" class="secondary-button">다른 경우 추가</button>
+            </div>
+            <div data-otherwise style="display:grid;gap:4px"></div>
+          </div>
+        </template>
+        <template id="block-step">
           <div style="display:flex;flex-wrap:wrap;align-items:end;gap:4px">
-            <label style="flex:1">블록 이름<input required name="name" type="text" maxlength="256" placeholder="블록 이름"></label>
-            <label>동작<select name="action"></select></label>
-            <label style="flex:1">계산식<input required name="formula" type="text" placeholder="x * 2" spellcheck="false"></label>
-            <button type="button" class="secondary-button" name="remove">삭제</button>
+            <label>다음 동작<select name="action"></select></label>
+            <label style="flex:1">계산식<input name="formula" type="text" maxlength="1024" spellcheck="false"></label>
+            <button type="button" class="secondary-button">동작 삭제</button>
           </div>
         </template>
         <div style="display:flex;flex-wrap:wrap;gap:4px">
@@ -45,16 +76,74 @@
         <div id="creator-status" role="status" aria-live="polite" class="notice" hidden></div>
       </form>
     </details>
+    <details id="picture-copy" class="surface-selections" hidden>
+      <summary style="cursor:pointer;font-weight:700">그림 효과 사본 만들기</summary>
+      <p class="notice" style="margin-top:12px">PC에 저장한 작품에서 가로·세로·빨강·초록·파랑·불투명도를 정수로 적은 블록을 고르세요. 이 작업은 브라우저에서만 처리합니다.</p>
+      <div class="tool-fields">
+        <label>작품 파일<input id="picture-project" type="file" accept=".ent"></label>
+        <label>효과로 쓸 블록<select id="picture-options" disabled></select></label>
+        <div id="picture-source-row" hidden>
+          <label>원본 모양<input id="picture-source" type="file" accept="image/png" disabled></label>
+        </div>
+      </div>
+      <p id="picture-status" role="status" class="notice" style="margin-top:12px"></p>
+      <div id="picture-output"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:12px">
+        <button id="picture-preview" type="button" class="secondary-button" disabled>미리보기</button>
+        <button id="picture-download" type="button" class="primary-button" style="position:static" disabled>사본 내려받기</button>
+      </div>
+    </details>
+    <details id="compact-copy" class="surface-selections" hidden>
+      <summary style="cursor:pointer;font-weight:700">작품 용량 줄이기</summary>
+      <p class="notice" style="margin-top:12px">블록이 많아 열리지 않는 PC 작품에서 엔트리가 다시 채우는 블록 기본값을 생략합니다. 브라우저에서 사본만 만들며 원본은 그대로 둡니다.</p>
+      <div class="tool-fields">
+        <label>작품 파일<input id="compact-project" type="file" accept=".ent"></label>
+      </div>
+      <p id="compact-status" role="status" class="notice" style="margin-top:12px"></p>
+      <button id="compact-download" type="button" class="secondary-button" disabled>줄인 사본 내려받기</button>
+    </details>
     <p id="file-help" class="notice">.erp 파일을 불러온 뒤 내용을 검토하고 설치하세요. 코드가 포함된 플러그인은 따로 표시됩니다.</p>
     <p id="code-permission" class="notice" hidden>페이지 직접 접근 방식만 크롬의 확장 프로그램 관리에서 EntryRoot → 세부정보 → 사용자 스크립트 허용을 켜세요. 작업을 저장한 뒤 편집기를 새로 고쳐 주세요.</p>
     <p id="status" class="status" role="status" aria-live="polite">플러그인을 확인하고 있습니다.</p>
     <section id="surface-selections" class="surface-selections" hidden>
-      <h2>편집 영역 선택</h2>
+      <h2>블록과 편집 영역 선택</h2>
+      <details id="block-option-fill" hidden>
+        <summary>아직 고르지 않은 항목 한 번에 선택</summary>
+        <div class="tool-fields">
+          <label>플러그인<select id="block-fill-source"></select></label>
+          <p id="block-fill-summary" class="muted" aria-live="polite"></p>
+          <div><button type="button" id="block-fill-apply" class="secondary-button" disabled>선택 적용</button></div>
+        </div>
+      </details>
       <div id="surface-selection-list"></div>
+    </section>
+    <section id="editor-tools" class="surface-selections" hidden>
+      <h2>설치한 도구와 설정</h2>
+      <div id="tool-list"></div>
     </section>
     <h2 class="blind">플러그인 목록</h2>
     <ul id="inventory" class="inventory"></ul>
   </main>
+  <dialog id="block-update-confirm" class="confirm-dialog" aria-labelledby="block-update-title" aria-describedby="block-update-detail">
+    <form method="dialog">
+      <h2 id="block-update-title">이 작품의 블록을 바꿀까요?</h2>
+      <p id="block-update-detail">움직임과 충돌이 달라질 수 있습니다.<br>이 변경은 실행 취소할 수 없습니다.<br>먼저 원본을 PC에 저장해 두세요.</p>
+      <div class="confirm-actions">
+        <button id="block-update-cancel" class="secondary-button" type="button" autofocus>취소</button>
+        <button id="block-update-apply" class="primary-button" type="button">업데이트</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="tool-confirm" class="confirm-dialog" aria-labelledby="tool-confirm-title" aria-describedby="tool-confirm-change">
+    <form method="dialog">
+      <h2 id="tool-confirm-title">선택한 오브젝트 변경</h2>
+      <p id="tool-confirm-change"><strong id="tool-property"></strong><br>작품에 한 번 적용합니다.<br>엔트리에서 실행 취소할 수 있습니다.</p>
+      <div class="confirm-actions">
+        <button id="tool-cancel" class="secondary-button" type="button" autofocus>취소</button>
+        <button id="tool-apply" class="primary-button" type="button">적용</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="remove-confirm" class="confirm-dialog" aria-labelledby="remove-confirm-title">
     <form method="dialog">
       <h2 id="remove-confirm-title">플러그인 제거</h2>

@@ -14,6 +14,7 @@ export function checkFiles(files, manifest, standard, development = []) {
     if (new Set(content).size !== content.length) throw Error('DUPLICATE_PAGE_SCRIPT');
     const pending = new Set([
         worker,
+        ...Object.values(manifest.icons || {}),
         manifest.action.default_popup,
         'official/page-scripts.mjs',
         ...content,

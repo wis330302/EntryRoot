@@ -89,6 +89,7 @@ export function createFoundationProvider(descriptor) {
                     items: [
                         `블록 ${data.bindings.length}개 · 코드 ${new TextEncoder().encode(data.program).byteLength} bytes`,
                         '격리된 문서에서 실행하고, 결과 이미지만 엔트리에 전달합니다.',
+                        '실행 중의 이미지 효과는 미리보기입니다. 확장 없이 작품을 열면 이 코드가 실행되지 않습니다.',
                     ],
                 },
             ];

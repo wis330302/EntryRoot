@@ -483,8 +483,12 @@
         if (lookup?.cell)
             return lookup.cell(pair.self, pair.self && ownListPattern(pair.self), pair.shared, objectId);
         if (pair.self && objectId) {
-            const ids = lookup.ownLists(objectId, ownListPattern(pair.self));
-            if (ids.length === 1) return { kind: 'list', id: ids[0], index: pair.self.index };
+            const scalar = pair.self.kind === 'variable';
+            const ids = lookup.ownIds(objectId, ownListPattern(pair.self), scalar);
+            if (ids.length === 1)
+                return scalar
+                    ? { kind: 'variable', id: ids[0] }
+                    : { kind: 'list', id: ids[0], index: pair.self.index };
         }
         if (pair.shared && lookup.has(pair.shared.kind, pair.shared.entryId)) {
             return pair.shared.kind === 'list'
@@ -498,11 +502,11 @@
         if (lookup) return lookup;
         const variables = Array.isArray(project?.variables) ? project.variables : [];
         return {
-            ownLists: (objectId, pattern) =>
+            ownIds: (objectId, pattern, scalar) =>
                 variables
                     .filter(
                         (item) =>
-                            item?.variableType === 'list' &&
+                            item?.variableType === (scalar ? 'variable' : 'list') &&
                             String(item.object ?? '') === objectId &&
                             pattern.test(String(item.id ?? '')),
                     )
@@ -520,8 +524,8 @@
         const lists = Array.isArray(container?.lists_) ? container.lists_ : [];
         const variables = Array.isArray(container?.variables_) ? container.variables_ : [];
         return {
-            ownLists: (objectId, pattern) =>
-                lists
+            ownIds: (objectId, pattern, scalar) =>
+                (scalar ? variables : lists)
                     .filter(
                         (item) =>
                             String(item?.object_ ?? '') === objectId && pattern.test(String(item?.id_ ?? '')),
@@ -702,23 +706,6 @@
             }
         }
         return false;
-    };
-    const pulse = (script, role, callback) => {
-        const Entry = globalThis.Entry;
-        const flag = `__entryRootFlow${role}Waiting`;
-        if (script[flag]) return;
-        script[flag] = true;
-        const key = `${String(script?.block?.id || role)}:${role}:${stableHex(
-            `${Date.now()}\u0000${Math.random()}`,
-        ).slice(0, 12)}`;
-        Entry.TimeWaitManager.add(
-            key,
-            () => {
-                script[flag] = false;
-                callback();
-            },
-            1000 / (Entry.FPS || 60),
-        );
     };
     const motionManagers = new WeakMap();
     const activeRepeats = new Set();
@@ -1060,27 +1047,33 @@
         }
         return script;
     };
-    const clearWaitState = (script) => {
-        delete script.__entryRootFlowWaitWaiting;
-        delete script.__entryRootFlowWaitRemaining;
-        delete script.isStart;
-        delete script.timeFlag;
-    };
+    const WAIT_SECONDS = 1 / 60;
+    let waitSerial = 0;
     const scaledWait = (sprite, script, configuration) => {
-        if (!script.isStart) {
-            script.isStart = true;
-            script.timeFlag = 1;
-            script.__entryRootFlowWaitRemaining = Math.max(0, script.getNumberValue('SECOND', script));
-        }
-        if (!(script.__entryRootFlowWaitRemaining > 0)) {
-            clearWaitState(script);
-            globalThis.Entry.engine.isContinue = false;
-            return script.callReturn();
-        }
-        pulse(script, 'Wait', () => {
-            script.__entryRootFlowWaitRemaining -=
-                (1 / (globalThis.Entry.FPS || 60)) * stateValue(configuration);
+        const Entry = globalThis.Entry;
+        const wait = (script.__entryRootFlowWait ??= {
+            duration: script.getNumberValue('SECOND', script),
+            elapsed: 0,
+            scope: null,
         });
+        if (!wait.scope) {
+            if (!(wait.elapsed < wait.duration)) {
+                delete script.__entryRootFlowWait;
+                return script.callReturn();
+            }
+
+            const rate = stateValue(configuration);
+            if (rate > 0) {
+                const delta = frameCalc(sprite, script, 'MULTI', WAIT_SECONDS, rate);
+                wait.elapsed = frameCalc(sprite, script, 'PLUS', wait.elapsed, delta);
+            }
+            wait.scope = frameScope(script, {}, { SECOND: WAIT_SECONDS });
+
+            wait.scope.block = { id: `${script.block.id}:Wait:${++waitSerial}` };
+        }
+
+        const result = Reflect.apply(Entry.block.wait_second.func, wait.scope, [sprite, wait.scope]);
+        if (result !== wait.scope) wait.scope = null;
         return script;
     };
     const installSchema = (configuration) => {
@@ -1937,11 +1930,11 @@
                                             context,
                                             elapsed(),
                                             'PLUS',
-                                            calc(context, num(context, 1 / 60), 'MULTI', read(context)),
+                                            calc(context, num(context, WAIT_SECONDS), 'MULTI', read(context)),
                                         ),
                                     ),
                                 ]),
-                                emit(context, 'wait_second', { SECOND: num(context, 1 / 60) }),
+                                emit(context, 'wait_second', { SECOND: num(context, WAIT_SECONDS) }),
                             ],
                         },
                     ),
@@ -3054,8 +3047,8 @@
             typeof cell === 'object' &&
             /^[0-9a-f]{24}$/.test(String(cell.prefix)) &&
             /^[0-9a-z]{4}$/.test(String(cell.suffix)) &&
-            Number.isInteger(cell.index) &&
-            cell.index >= 1,
+            ((cell.kind === 'variable' && cell.index === undefined) ||
+                (cell.kind === undefined && Number.isInteger(cell.index) && cell.index >= 1)),
         );
     const validSharedCell = (cell) =>
         Boolean(

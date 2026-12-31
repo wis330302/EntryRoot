@@ -159,7 +159,7 @@ globalThis[Symbol.for('entryroot.stored-choices/1')] = {
     },
     'frames': [
         {
-            'ownerKey': 'fa5424e161d089704110fdaacdeaffb1e525b8ed8c0dc58c4a2b8408c79f59e6',
+            'ownerKey': 'dee32224765da18400d3c6485241f36d400147977ffd591374406504c63a8be0',
             'kind': 'frame',
             'nativeBlock': 'locate_x',
             'template': 'x: %1 위치로 이동하기 %3 %2',
@@ -172,18 +172,18 @@ globalThis[Symbol.for('entryroot.stored-choices/1')] = {
                 {
                     'name': 'VALUE',
                     'offset': {
-                        'self': { 'prefix': 'fa5424e161d089704110fdaa', 'suffix': '0000', 'index': 2 },
+                        'self': { 'prefix': 'dee32224765da18400d3c648', 'suffix': '0000', 'index': 2 },
                         'shared': {
                             'kind': 'list',
-                            'entryId': 'ers0sfa5424e161d089704110fdaa0000',
+                            'entryId': 'ers0sdee32224765da18400d3c6480000',
                             'index': 2,
                         },
                     },
                     'scale': {
-                        'self': { 'prefix': 'fa5424e161d089704110fdaa', 'suffix': '0000', 'index': 6 },
+                        'self': { 'prefix': 'dee32224765da18400d3c648', 'suffix': '0000', 'index': 6 },
                         'shared': {
                             'kind': 'list',
-                            'entryId': 'ers0sfa5424e161d089704110fdaa0000',
+                            'entryId': 'ers0sdee32224765da18400d3c6480000',
                             'index': 6,
                         },
                     },
@@ -191,7 +191,7 @@ globalThis[Symbol.for('entryroot.stored-choices/1')] = {
             ],
         },
         {
-            'ownerKey': 'fa5424e161d089704110fdaacdeaffb1e525b8ed8c0dc58c4a2b8408c79f59e6',
+            'ownerKey': 'dee32224765da18400d3c6485241f36d400147977ffd591374406504c63a8be0',
             'kind': 'frame',
             'nativeBlock': 'locate_y',
             'template': 'y: %1 위치로 이동하기 %3 %2',
@@ -204,18 +204,18 @@ globalThis[Symbol.for('entryroot.stored-choices/1')] = {
                 {
                     'name': 'VALUE',
                     'offset': {
-                        'self': { 'prefix': 'fa5424e161d089704110fdaa', 'suffix': '0000', 'index': 4 },
+                        'self': { 'prefix': 'dee32224765da18400d3c648', 'suffix': '0000', 'index': 4 },
                         'shared': {
                             'kind': 'list',
-                            'entryId': 'ers0sfa5424e161d089704110fdaa0000',
+                            'entryId': 'ers0sdee32224765da18400d3c6480000',
                             'index': 4,
                         },
                     },
                     'scale': {
-                        'self': { 'prefix': 'fa5424e161d089704110fdaa', 'suffix': '0000', 'index': 6 },
+                        'self': { 'prefix': 'dee32224765da18400d3c648', 'suffix': '0000', 'index': 6 },
                         'shared': {
                             'kind': 'list',
-                            'entryId': 'ers0sfa5424e161d089704110fdaa0000',
+                            'entryId': 'ers0sdee32224765da18400d3c6480000',
                             'index': 6,
                         },
                     },
@@ -223,7 +223,7 @@ globalThis[Symbol.for('entryroot.stored-choices/1')] = {
             ],
         },
         {
-            'ownerKey': 'fa5424e161d089704110fdaacdeaffb1e525b8ed8c0dc58c4a2b8408c79f59e6',
+            'ownerKey': 'dee32224765da18400d3c6485241f36d400147977ffd591374406504c63a8be0',
             'kind': 'frame',
             'nativeBlock': 'locate_xy',
             'template': 'x: %1 y: %2 위치로 이동하기 %4 %3',
@@ -236,18 +236,18 @@ globalThis[Symbol.for('entryroot.stored-choices/1')] = {
                 {
                     'name': 'VALUE1',
                     'offset': {
-                        'self': { 'prefix': 'fa5424e161d089704110fdaa', 'suffix': '0000', 'index': 2 },
+                        'self': { 'prefix': 'dee32224765da18400d3c648', 'suffix': '0000', 'index': 2 },
                         'shared': {
                             'kind': 'list',
-                            'entryId': 'ers0sfa5424e161d089704110fdaa0000',
+                            'entryId': 'ers0sdee32224765da18400d3c6480000',
                             'index': 2,
                         },
                     },
                     'scale': {
-                        'self': { 'prefix': 'fa5424e161d089704110fdaa', 'suffix': '0000', 'index': 6 },
+                        'self': { 'prefix': 'dee32224765da18400d3c648', 'suffix': '0000', 'index': 6 },
                         'shared': {
                             'kind': 'list',
-                            'entryId': 'ers0sfa5424e161d089704110fdaa0000',
+                            'entryId': 'ers0sdee32224765da18400d3c6480000',
                             'index': 6,
                         },
                     },
@@ -255,18 +255,18 @@ globalThis[Symbol.for('entryroot.stored-choices/1')] = {
                 {
                     'name': 'VALUE2',
                     'offset': {
-                        'self': { 'prefix': 'fa5424e161d089704110fdaa', 'suffix': '0000', 'index': 4 },
+                        'self': { 'prefix': 'dee32224765da18400d3c648', 'suffix': '0000', 'index': 4 },
                         'shared': {
                             'kind': 'list',
-                            'entryId': 'ers0sfa5424e161d089704110fdaa0000',
+                            'entryId': 'ers0sdee32224765da18400d3c6480000',
                             'index': 4,
                         },
                     },
                     'scale': {
-                        'self': { 'prefix': 'fa5424e161d089704110fdaa', 'suffix': '0000', 'index': 6 },
+                        'self': { 'prefix': 'dee32224765da18400d3c648', 'suffix': '0000', 'index': 6 },
                         'shared': {
                             'kind': 'list',
-                            'entryId': 'ers0sfa5424e161d089704110fdaa0000',
+                            'entryId': 'ers0sdee32224765da18400d3c6480000',
                             'index': 6,
                         },
                     },
@@ -276,32 +276,32 @@ globalThis[Symbol.for('entryroot.stored-choices/1')] = {
     ],
     'values': [
         {
-            'ownerKey': 'fa5424e161d089704110fdaacdeaffb1e525b8ed8c0dc58c4a2b8408c79f59e6',
+            'ownerKey': 'dee32224765da18400d3c6485241f36d400147977ffd591374406504c63a8be0',
             'nativeBlock': 'coordinate_object',
             'value': 'entryroot_world_x',
             'label': '월드 x 좌푯값',
             'base': 'x',
-            'self': { 'prefix': 'fa5424e161d089704110fdaa', 'suffix': '0000', 'index': 2 },
-            'shared': { 'kind': 'list', 'entryId': 'ers0sfa5424e161d089704110fdaa0000', 'index': 2 },
-            'selfScale': { 'prefix': 'fa5424e161d089704110fdaa', 'suffix': '0000', 'index': 6 },
-            'sharedScale': { 'kind': 'list', 'entryId': 'ers0sfa5424e161d089704110fdaa0000', 'index': 6 },
+            'self': { 'prefix': 'dee32224765da18400d3c648', 'suffix': '0000', 'index': 2 },
+            'shared': { 'kind': 'list', 'entryId': 'ers0sdee32224765da18400d3c6480000', 'index': 2 },
+            'selfScale': { 'prefix': 'dee32224765da18400d3c648', 'suffix': '0000', 'index': 6 },
+            'sharedScale': { 'kind': 'list', 'entryId': 'ers0sdee32224765da18400d3c6480000', 'index': 6 },
         },
         {
-            'ownerKey': 'fa5424e161d089704110fdaacdeaffb1e525b8ed8c0dc58c4a2b8408c79f59e6',
+            'ownerKey': 'dee32224765da18400d3c6485241f36d400147977ffd591374406504c63a8be0',
             'nativeBlock': 'coordinate_object',
             'value': 'entryroot_world_y',
             'label': '월드 y 좌푯값',
             'base': 'y',
-            'self': { 'prefix': 'fa5424e161d089704110fdaa', 'suffix': '0000', 'index': 4 },
-            'shared': { 'kind': 'list', 'entryId': 'ers0sfa5424e161d089704110fdaa0000', 'index': 4 },
-            'selfScale': { 'prefix': 'fa5424e161d089704110fdaa', 'suffix': '0000', 'index': 6 },
-            'sharedScale': { 'kind': 'list', 'entryId': 'ers0sfa5424e161d089704110fdaa0000', 'index': 6 },
+            'self': { 'prefix': 'dee32224765da18400d3c648', 'suffix': '0000', 'index': 4 },
+            'shared': { 'kind': 'list', 'entryId': 'ers0sdee32224765da18400d3c6480000', 'index': 4 },
+            'selfScale': { 'prefix': 'dee32224765da18400d3c648', 'suffix': '0000', 'index': 6 },
+            'sharedScale': { 'kind': 'list', 'entryId': 'ers0sdee32224765da18400d3c6480000', 'index': 6 },
         },
     ],
     'cloneCalls': {
         'a34a99e1b296d4d8ee0dcf1c': '000e',
         'fe696b9d5d854dc962e09833': '0012',
-        'fa5424e161d089704110fdaa': '0004',
+        'dee32224765da18400d3c648': '0004',
         'a6d91f28ac5770f3b1efd550': '000e',
         'a9bc5f74b9011fdb81cf8a3f': '0012',
         '96615be396d852d355203963': '0012',
@@ -337,6 +337,7 @@ globalThis[Symbol.for('entryroot.stored-choices/1')] = {
         '6c4a9edbb8dc203fd1f55d87': '0009',
         'b0b8589f3889d44fe6070624': '0009',
         'a2c9827ad847e58990c9afad': '0009',
+        'fa5424e161d089704110fdaa': '0004',
         '0c986f7559d758ea6a6af7dd': '0004',
         'd6eb34f4ad442b98e6205479': '0004',
         'a4ed6f0d1efb5082a9dea5f6': '0004',

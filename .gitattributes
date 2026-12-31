@@ -1,3 +1,5 @@
 * text=auto eol=lf
 *.png binary
+*.pack binary
+*.erp -text
 *.jpg binary

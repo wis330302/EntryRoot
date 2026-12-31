@@ -3,6 +3,7 @@
 (() => {
     const CONTRACT = 'entryroot.artifact-compiler/1';
     const KEY = Symbol.for(CONTRACT);
+    if (typeof window !== 'undefined' && globalThis.location?.protocol === 'chrome-extension:') return;
     const currentOwner = globalThis[KEY];
     if (currentOwner?.contract === CONTRACT) return;
 
@@ -64,6 +65,24 @@
     const waitForBlockDrop = async (isCurrent = watchProject()) => {
         while (isCurrent() && blockDragActive()) {
             await new Promise((resolve) => setTimeout(resolve, 80));
+        }
+        return isCurrent();
+    };
+
+    const picturesLoading = (entry) => entry.Loader?.isLoaded?.() === false;
+    const waitForPictures = async (entry, restoring = null) => {
+        const isCurrent = restoring || watchProject(entry);
+        let queued = entry.Loader?.queueCount;
+        let changedAt = Date.now();
+        while (isCurrent() && picturesLoading(entry)) {
+            if (queued !== entry.Loader?.queueCount) {
+                queued = entry.Loader?.queueCount;
+                changedAt = Date.now();
+            }
+
+            const stalled = Date.now() - changedAt >= 60000;
+            if (stalled && !restoring) return false;
+            await new Promise((resolve) => setTimeout(resolve, stalled ? 1000 : 40));
         }
         return isCurrent();
     };
@@ -778,6 +797,8 @@
     };
     let clearProject = (entry, run) => run();
     let clearBoundaryInstalled = false;
+    const clearLoadedProject = (entry) =>
+        clearProject(entry, () => Reflect.apply(entry.clearProject, entry, []));
 
     const BOARD_REDRAW_HASH = 'ac18a8b7';
     const CODE_VIEW_REDRAW_HASH = '55772f7c';
@@ -1490,6 +1511,7 @@
                 resetCompactionCache();
                 verbatimEntry = null;
                 reinstallRefused = null;
+                reinstallStatus = [];
             }
             const revision = loadPassDepth ? 0 : ++loadRevision;
             if (revision && beforeProjectLoad) {
@@ -1611,9 +1633,16 @@
                 throw new Error('ARTIFACT_VERBATIM_LOAD_UNAVAILABLE');
             const previous = verbatimEntry;
             const isCurrent = watchProject(Entry, ++loadRevision);
+            const priorStatus = reinstallStatus,
+                priorRefusal = reinstallRefused;
             const undo = () => {
-                if (isCurrent()) verbatimEntry = previous;
+                if (!isCurrent()) return;
+                verbatimEntry = previous;
+                reinstallStatus = priorStatus;
+                reinstallRefused = priorRefusal;
             };
+            reinstallStatus = [];
+            reinstallRefused = null;
             verbatimEntry = Entry;
             try {
                 const result = passLoad(() =>
@@ -1663,6 +1692,13 @@
             if (!install() || typeof Entry?.clearProject !== 'function') return null;
             if (verbatimEntry === Entry) return false;
             if (blockDragActive() && !(await waitForBlockDrop())) return false;
+            if (picturesLoading(Entry) && !(await waitForPictures(Entry))) return false;
+            if (
+                blockDragActive() ||
+                Entry.playground?.viewMode_ === 'picture' ||
+                (Entry.engine?.state && Entry.engine.state !== 'stop')
+            )
+                return false;
             dropBoardRedraw();
             let source;
             try {
@@ -1694,7 +1730,7 @@
             try {
                 await Promise.resolve(
                     withListRedrawDeferred(() => {
-                        Reflect.apply(Entry.clearProject, Entry, []);
+                        clearLoadedProject(Entry);
                         return withNativeStringify(() =>
                             passLoad(() => Reflect.apply(rawLoad, Entry, [outcome.artifact])),
                         );
@@ -1703,9 +1739,10 @@
             } catch {
                 if (!isCurrent()) return null;
                 try {
+                    if (picturesLoading(Entry) && !(await waitForPictures(Entry, isCurrent))) return null;
                     await Promise.resolve(
                         withListRedrawDeferred(() => {
-                            Reflect.apply(Entry.clearProject, Entry, []);
+                            clearLoadedProject(Entry);
                             return withNativeStringify(() =>
                                 passLoad(() => Reflect.apply(rawLoad, Entry, [source])),
                             );
@@ -1716,6 +1753,18 @@
                 return null;
             }
             return restoreHistory() ? true : null;
+        },
+        packageUpdatePending(plan) {
+            if (!reinstallStatus.length || reinstallStatus.at(-1) === 'DONE' || !plan?.package?.id)
+                return false;
+            const context = { plans: [{ packageId: plan.package.id, functions: plan.functions }] };
+            return [...transforms.values()].some((record) => {
+                try {
+                    return record.reinstall && record.needsReinstall?.(globalThis.Entry, context);
+                } catch {
+                    return false;
+                }
+            });
         },
 
         async reinstallLoaded(context, finish) {
@@ -1730,12 +1779,38 @@
                 (Entry.engine?.state && Entry.engine.state !== 'stop')
             )
                 return false;
-            const records = [...transforms.values()].filter((record) => record.reinstall);
+            let records;
             try {
-                if (!records.some((record) => record.needsReinstall?.(Entry, context))) return false;
+                records = [...transforms.values()].filter(
+                    (record) => record.reinstall && record.needsReinstall?.(Entry, context),
+                );
+                if (!records.length) return false;
             } catch {
                 return false;
             }
+
+            if (typeof context?.approved !== 'function') {
+                if (!reinstallStatus.length) {
+                    reinstallStatus = ['AVAILABLE'];
+                    Entry.toast?.warning?.(
+                        'EntryRoot 플러그인',
+                        '이전 버전의 블록을 유지했습니다. 새 버전으로 바꾸려면 플러그인 관리에서 업데이트를 선택하세요.',
+                    );
+                }
+                return false;
+            }
+            if (!context.approved()) return false;
+            if (picturesLoading(Entry)) {
+                if (!(await waitForPictures(Entry))) return false;
+                if (
+                    blockDragActive() ||
+                    reinstallRefused === Entry ||
+                    Entry.playground?.viewMode_ === 'picture' ||
+                    (Entry.engine?.state && Entry.engine.state !== 'stop')
+                )
+                    return false;
+            }
+            if (!context.approved()) return false;
             dropBoardRedraw();
             let source;
             try {
@@ -1747,11 +1822,14 @@
             if (savedFormActive(source)) return false;
             let artifact = source;
             const details = [],
-                notices = [];
-            reinstallStatus = [];
+                notices = [],
+                statuses = [];
+
             for (const record of records) {
                 const outcome = record.reinstall(artifact, context);
-                reinstallStatus.push(outcome.detail?.status);
+                statuses.push(outcome.detail?.status ?? 'BLOCKED');
+                if (!outcome.changed && /^[A-Z][A-Z_0-9]{2,80}$/.test(outcome.detail?.code))
+                    statuses.push(outcome.detail.code);
                 if (!outcome.changed) {
                     if (outcome.detail?.notice) notices.push(String(outcome.detail.notice));
                     continue;
@@ -1759,7 +1837,9 @@
                 artifact = outcome.artifact;
                 details.push(outcome.detail);
             }
-            if (!details.length) {
+            if (!context.approved()) return false;
+            reinstallStatus = statuses;
+            if (details.length !== records.length) {
                 reinstallRefused = Entry;
 
                 if (notices.length) Entry.toast?.warning?.('EntryRoot 플러그인', notices[0]);
@@ -1772,7 +1852,7 @@
             const load = (project) =>
                 Promise.resolve(
                     withListRedrawDeferred(() => {
-                        clearProject(Entry, () => Reflect.apply(Entry.clearProject, Entry, []));
+                        clearLoadedProject(Entry);
                         return withNativeStringify(() =>
                             passLoad(() => Reflect.apply(rawLoad, Entry, [project])),
                         );
@@ -1789,6 +1869,7 @@
                 reinstallRefused = Entry;
                 reinstallStatus.push(error?.message || 'REINSTALL_FAILED');
                 try {
+                    if (picturesLoading(Entry) && !(await waitForPictures(Entry, isCurrent))) return false;
                     await load(source);
                     if (!isCurrent()) return false;
                 } catch {
@@ -1807,6 +1888,38 @@
             return true;
         },
         ensureInstalled: install,
+        ...(typeof window === 'undefined'
+            ? {
+                  compactCopy(project) {
+                      eachScript(project, (text) => {
+                          if (!text) return text;
+                          const threads = JSON.parse(text);
+                          if (!Array.isArray(threads) || nativeStringify(threads) !== text) return text;
+
+                          const copy = JSON.parse(text),
+                              changed = new Set();
+                          let index = 0;
+                          walkBlocks(copy, (block, nested) => {
+                              index++;
+
+                              const full = { ...block };
+                              restoreDefaults(full, nested);
+                              if (Object.keys(full).length !== Object.keys(block).length) return;
+                              stripDefaults(block, nested);
+                              changed.add(index);
+                          });
+                          const candidate = nativeStringify(copy);
+                          if (candidate.length >= text.length) return text;
+                          const restored = JSON.parse(candidate);
+                          index = 0;
+                          walkBlocks(restored, (block, nested) => {
+                              if (changed.has(++index)) restoreDefaults(block, nested);
+                          });
+                          return sameJson(threads, restored) ? candidate : text;
+                      });
+                  },
+              }
+            : {}),
         finishBoardRedraw,
         isPointerHeld: () => pointerHeld,
         ownJSON,

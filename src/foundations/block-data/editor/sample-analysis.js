@@ -446,40 +446,52 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('sample-analysi
             node.args?.INDEX?.kind === 'literal'
                 ? `${node.args.LIST.state}#${node.args.INDEX.value}`
                 : null;
-        const decide = (condition) => {
-            if (condition?.type !== 'boolean_basic_operator') return undefined;
+        const split = (condition, previous) => {
+            if (condition?.type !== 'boolean_basic_operator') return null;
             const cell = cellOf(condition.args?.LEFTHAND);
             const right = condition.args?.RIGHTHAND;
-            if (
-                !cell ||
-                !constant.has(cell) ||
-                right?.kind !== 'literal' ||
-                condition.args?.OPERATOR?.kind !== 'choice'
-            )
-                return undefined;
-
-            const answers = new Set(
-                [...constant.get(cell)].map((value) =>
-                    entryCompare(value, condition.args.OPERATOR.value, String(right.value)),
-                ),
-            );
-            return answers.size === 1 ? [...answers][0] : undefined;
+            const operator = condition.args?.OPERATOR;
+            if (!cell || !constant.has(cell) || right?.kind !== 'literal' || operator?.kind !== 'choice')
+                return null;
+            const values = previous?.cell === cell ? previous.values : constant.get(cell);
+            const yes = [],
+                no = [];
+            for (const value of values) {
+                const answer = entryCompare(value, operator.value, String(right.value));
+                if (answer === undefined) return null;
+                (answer ? yes : no).push(value);
+            }
+            const exact = (x) => Number.isSafeInteger(Number(x)) && String(Number(x)) === String(x);
+            const refine =
+                (operator.value === 'EQUAL' || operator.value === 'NOT_EQUAL') &&
+                exact(right.value) &&
+                yes.every(exact) &&
+                no.every(exact);
+            return { cell, yes, no, refine };
         };
-        const fold = (list) =>
-            list.flatMap((node) => {
+        const fold = (list, previous) =>
+            list.flatMap((node, index) => {
                 if (node?.kind !== 'block') return [node];
                 const branches = node.branches || {};
-                if (node.type === '_if' || node.type === 'if_else') {
-                    const result = decide(node.args?.BOOL);
-                    if (result === true)
-                        return fold(branches[node.type === '_if' ? 'STACK' : 'STACK_IF'] || []);
-                    if (result === false) return node.type === '_if' ? [] : fold(branches.STACK_ELSE || []);
+
+                const known =
+                    (node.type === '_if' || node.type === 'if_else') &&
+                    split(node.args?.BOOL, index === 0 ? previous : null);
+                const branch = (key, items = branches[key] || []) => {
+                    const values = key === 'STACK_ELSE' ? known?.no : known?.yes;
+                    return fold(items, known?.refine && values?.length ? { cell: known.cell, values } : null);
+                };
+                if (known) {
+                    if (!known.no.length && known.yes.length)
+                        return branch(node.type === '_if' ? 'STACK' : 'STACK_IF');
+                    if (!known.yes.length && known.no.length)
+                        return node.type === '_if' ? [] : branch('STACK_ELSE');
                 }
                 return [
                     {
                         ...node,
                         branches: Object.fromEntries(
-                            Object.entries(branches).map(([key, items]) => [key, fold(items)]),
+                            Object.entries(branches).map(([key, items]) => [key, branch(key, items)]),
                         ),
                     },
                 ];

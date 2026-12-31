@@ -1,7 +1,9 @@
 'use strict';
 
+import { isNativeChoiceTarget } from '../foundations/block-data/native-options.mjs';
+
 const decoder = new TextDecoder('utf-8', { fatal: true });
-const LOCAL_ID = /^[a-z][a-z0-9_-]{0,63}$/;
+const localId = (value) => typeof value === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(value);
 const OFFICIAL_ASSET = /^official\/[a-z0-9][a-z0-9._/-]*\.svg$/;
 const PRESENTATION_LANGUAGES = Object.freeze(['ko', 'en', 'jp', 'vn']);
 
@@ -39,12 +41,16 @@ function localizedText(value, template = false) {
             typeof text === 'string' &&
             [...text].length >= 1 &&
             [...text].length <= 128 &&
-            !/[\u0000-\u001f\u007f]/.test(text) &&
+            text.normalize('NFC') === text &&
+            !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(text) &&
             (!template ||
                 (() => {
                     const fields = [...text.matchAll(/%([1-9]\d*)/g)].map((match) => Number(match[1]));
                     return (
-                        fields.length >= 1 && fields.length <= 32 && new Set(fields).size === fields.length
+                        fields.length >= 1 &&
+                        fields.length <= 32 &&
+                        new Set(fields).size === fields.length &&
+                        fields.length === (text.match(/%\d+/g) || []).length
                     );
                 })()),
     );
@@ -75,7 +81,7 @@ export function validateFunctionChoices(functionChoices) {
     for (const item of functionChoices) {
         if (
             !exact(item, ['representative', 'template', 'options']) ||
-            !LOCAL_ID.test(item.representative) ||
+            !localId(item.representative) ||
             !localizedText(item.template, true) ||
             !Array.isArray(item.options) ||
             item.options.length < 2 ||
@@ -87,7 +93,7 @@ export function validateFunctionChoices(functionChoices) {
         for (const option of item.options) {
             if (
                 !exact(option, ['function', 'labels']) ||
-                !LOCAL_ID.test(option.function) ||
+                !localId(option.function) ||
                 !localizedText(option.labels) ||
                 optionFunctions.has(option.function) ||
                 choiceFunctions.has(option.function)
@@ -129,7 +135,7 @@ export function parseOfficialPresentation(input, sourceDigest) {
     for (const category of document.categories) {
         if (
             !exact(category, ['id', 'icons']) ||
-            !LOCAL_ID.test(category.id) ||
+            !localId(category.id) ||
             ids.has(category.id) ||
             !exact(category.icons, ['normal', 'selected', 'block']) ||
             Object.values(category.icons).some(
@@ -140,7 +146,12 @@ export function parseOfficialPresentation(input, sourceDigest) {
         }
         ids.add(category.id);
     }
-    const inputWidgets = document.inputWidgets || [];
+    validateDisplayFields(document);
+    return frozen(document);
+}
+
+function validateDisplayFields(document, autoTemplate = false) {
+    const inputWidgets = document.inputWidgets ?? [];
     if (!Array.isArray(inputWidgets) || inputWidgets.length > 256) {
         throw new TypeError('OFFICIAL_PRESENTATION_INVALID');
     }
@@ -157,7 +168,7 @@ export function parseOfficialPresentation(input, sourceDigest) {
     for (const item of nameCollections) {
         if (
             !exactOptional(item, ['id', 'labels'], ['max', 'defaults']) ||
-            !LOCAL_ID.test(item.id) ||
+            !localId(item.id) ||
             nameCollectionIds.has(item.id) ||
             !localizedText(item.labels) ||
             (item.max !== undefined && !(Number.isInteger(item.max) && item.max >= 1 && item.max <= 256)) ||
@@ -181,7 +192,7 @@ export function parseOfficialPresentation(input, sourceDigest) {
             Array.isArray(document.palette) &&
             document.palette.length >= 1 &&
             document.palette.length <= 256 &&
-            document.palette.every((id) => typeof id === 'string' && LOCAL_ID.test(id)) &&
+            document.palette.every(localId) &&
             new Set(document.palette).size === document.palette.length
         )
     ) {
@@ -205,8 +216,8 @@ export function parseOfficialPresentation(input, sourceDigest) {
                 nameWidget ||
                 (exact(item, ['function', 'input', 'widget']) && ['angle', 'object'].includes(item.widget))
             ) ||
-            !LOCAL_ID.test(item.function) ||
-            !LOCAL_ID.test(item.input) ||
+            !localId(item.function) ||
+            !localId(item.input) ||
             inputWidgetIds.has(id)
         ) {
             throw new TypeError('OFFICIAL_PRESENTATION_INVALID');
@@ -239,9 +250,9 @@ export function parseOfficialPresentation(input, sourceDigest) {
             if (
                 !exactOptional(item, ['kind', 'nativeBlock', 'function', 'options'], ['existingOnly']) ||
                 (item.existingOnly !== undefined && item.existingOnly !== true) ||
-                !LOCAL_ID.test(item.nativeBlock) ||
+                !localId(item.nativeBlock) ||
                 flowTypes.has(item.nativeBlock) ||
-                !LOCAL_ID.test(item.function) ||
+                !localId(item.function) ||
                 !Array.isArray(item.options) ||
                 item.options.length !== 2
             ) {
@@ -249,13 +260,14 @@ export function parseOfficialPresentation(input, sourceDigest) {
             }
         } else if (
             !(frame
-                ? exact(item, ['nativeBlock', 'template', 'options', 'inputs']) &&
+                ? exactOptional(item, ['nativeBlock', 'options', 'inputs'], ['template']) &&
                   Array.isArray(item.inputs) &&
                   item.inputs.length >= 1 &&
                   item.inputs.length <= 4 &&
                   item.inputs.every(
                       (input) =>
                           exactOptional(input, ['input'], ['offset', 'scale']) &&
+                          typeof input.input === 'string' &&
                           /^[A-Z][A-Z0-9_]{0,63}$/.test(input.input) &&
                           (input.offset !== undefined || input.scale !== undefined) &&
                           framePair(input.offset) &&
@@ -264,12 +276,12 @@ export function parseOfficialPresentation(input, sourceDigest) {
                   new Set(item.inputs.map((input) => input.input)).size === item.inputs.length &&
                   Array.isArray(item.options) &&
                   item.options.length === 2
-                : exact(item, ['nativeBlock', 'capability', 'template', 'options']) &&
+                : exactOptional(item, ['nativeBlock', 'capability', 'options'], ['template']) &&
                   typeof item.capability === 'string' &&
                   capabilityPattern.test(item.capability)) ||
-            !LOCAL_ID.test(item.nativeBlock) ||
+            !localId(item.nativeBlock) ||
             flowTypes.has(item.nativeBlock) ||
-            !localizedText(item.template, true) ||
+            (!(autoTemplate && item.template === undefined) && !localizedText(item.template, true)) ||
             !Array.isArray(item.options) ||
             item.options.length < 2 ||
             item.options.length > 8
@@ -280,7 +292,7 @@ export function parseOfficialPresentation(input, sourceDigest) {
         for (const option of item.options) {
             if (
                 !exact(option, ['value', 'labels']) ||
-                !LOCAL_ID.test(option.value) ||
+                !localId(option.value) ||
                 !localizedText(option.labels) ||
                 values.has(option.value)
             ) {
@@ -291,7 +303,159 @@ export function parseOfficialPresentation(input, sourceDigest) {
         if (!values.has('default')) throw new TypeError('OFFICIAL_PRESENTATION_INVALID');
         flowTypes.add(item.nativeBlock);
     }
-    return frozen(document);
+}
+
+const DISPLAY_FIELDS = ['palette', 'inputWidgets', 'functionChoices', 'nameCollections', 'flowChoices'];
+
+export function displayFields(specification) {
+    if (!specification?.nameCollections) return specification || {};
+    return {
+        ...specification,
+        nameCollections: specification.nameCollections.map((item) =>
+            item.max === undefined ? item : { ...item, max: Number(item.max) },
+        ),
+    };
+}
+
+export function validatePortablePresentation(document, canonical) {
+    const spec = document.presentation;
+    const invalid = (at = '') => {
+        const error = new TypeError('ERP_PRESENTATION_INVALID');
+        error.pointer = '/presentation' + at;
+        throw error;
+    };
+    if (
+        !exactOptional(spec, [], DISPLAY_FIELDS) ||
+        !Object.keys(spec).length ||
+        Object.values(spec).some((items) => !Array.isArray(items))
+    )
+        invalid();
+    for (const row of spec.nameCollections || []) {
+        if (
+            !row ||
+            (row.max !== undefined && (typeof row.max !== 'string' || !/^[1-9]\d{0,2}$/.test(row.max))) ||
+            row.defaults?.length > 16
+        )
+            invalid('/nameCollections');
+    }
+    try {
+        validateDisplayFields(displayFields(spec), true);
+    } catch {
+        invalid();
+    }
+    const checkText = (value) => {
+        if (
+            typeof value === 'string' &&
+            (value.normalize('NFC') !== value ||
+                /[<>\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(value))
+        )
+            invalid();
+        if (value && typeof value === 'object') Object.values(value).forEach(checkText);
+    };
+    checkText(spec);
+    const functions = new Map(document.functions.map((item) => [item.id, item]));
+    const widgets = new Map();
+    for (const [i, widget] of (spec.inputWidgets || []).entries()) {
+        const fn = functions.get(widget.function);
+        const input = fn?.inputs.find((item) => item.id === widget.input);
+        if (fn?.visibility !== 'public' || input?.kind !== 'string' || input.widget !== undefined) {
+            invalid('/inputWidgets/' + i);
+        }
+        widgets.set(widget.function + ':' + widget.input, widget);
+    }
+    const grouped = new Set();
+    const shape = (fn) =>
+        canonical([
+            fn.kind,
+            fn.category,
+            fn.binding || (document.objectState?.length ? 'object' : 'package'),
+            fn.inputs.map(({ id, ...input }) => {
+                const descriptor = widgets.get(fn.id + ':' + id);
+                if (!descriptor) return input;
+                const { function: owner, input: key, ...display } = descriptor;
+                return { ...input, display };
+            }),
+        ]);
+    for (const [i, group] of (spec.functionChoices || []).entries()) {
+        const path = '/functionChoices/' + i;
+        const main = functions.get(group.representative);
+        if (main?.visibility !== 'public') invalid(path);
+        const expected = shape(main);
+        for (const option of group.options) {
+            const fn = functions.get(option.function);
+            if (
+                fn?.visibility !== 'public' ||
+                fn.presentation === 'boolean' ||
+                fn.inputs.some((input) => input.widget === 'hidden') ||
+                shape(fn) !== expected
+            )
+                invalid(path);
+            if (fn !== main) grouped.add(fn.id);
+        }
+        const count = main.inputs.length + (main.kind === 'normal' ? 2 : 1);
+        for (const text of Object.values(group.template)) {
+            const fields = [...text.matchAll(/%([1-9]\d*)/g)].map((match) => Number(match[1]));
+            if (fields.length !== count || fields.some((n) => n > count)) invalid(path + '/template');
+        }
+    }
+    if (spec.palette?.some((id) => functions.get(id)?.visibility !== 'public' || grouped.has(id))) {
+        invalid('/palette');
+    }
+    const objectIds = new Set((document.objectState || []).map((item) => item.id));
+    const bindings = new Map(
+        (document.provides || []).map((row) => [
+            row.capability,
+            objectIds.has(row.state) ? 'self' : 'shared',
+        ]),
+    );
+    const scaleFields = new Map([
+        ['wait_second', [1, 2, 3]],
+        ['repeat_basic', [1, 2, 3]],
+        ['repeat_inf', [1, 3]],
+        ['repeat_while_true', [1, 2, 3, 4]],
+    ]);
+    for (const [i, choice] of (spec.flowChoices || []).entries()) {
+        const path = '/flowChoices/' + i;
+        if (
+            choice.options[0].value !== 'default' ||
+            choice.options.length !== 2 ||
+            !isNativeChoiceTarget(choice.nativeBlock)
+        )
+            invalid(path);
+        if (choice.kind === 'adapter') {
+            const adapter = document.nativeAdapters?.find((a) => a.function === choice.function);
+            if (
+                !adapter ||
+                (adapter.nativeType && adapter.nativeType !== choice.nativeBlock) ||
+                functions.get(choice.function)?.kind !== 'normal'
+            )
+                invalid(path + '/function');
+        } else if (choice.inputs) {
+            for (const { offset, scale } of choice.inputs) {
+                for (const pair of [offset, scale]) {
+                    for (const [scope, capability] of Object.entries(pair || {})) {
+                        if (bindings.get(capability) !== scope) invalid(path + '/inputs');
+                    }
+                }
+            }
+        } else if (
+            !scaleFields.has(choice.nativeBlock) ||
+            choice.options[1].value !== 'scaled' ||
+            bindings.get(choice.capability) !== 'shared'
+        ) {
+            invalid(path + '/capability');
+        } else if (
+            choice.template &&
+            Object.values(choice.template).some((text) => {
+                const fields = [...text.matchAll(/%([1-9]\d*)/g)]
+                    .map((match) => Number(match[1]))
+                    .sort((a, b) => a - b);
+                return canonical(fields) !== canonical(scaleFields.get(choice.nativeBlock));
+            })
+        ) {
+            invalid(path + '/template');
+        }
+    }
 }
 
 function escapeAttribute(value) {

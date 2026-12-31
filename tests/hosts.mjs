@@ -392,8 +392,13 @@ export async function verifyLoadIsolation(read) {
             needsReinstall: () => true, reinstall: project }));
         const finish = () => { finished++; return kind === 'binding' ? wait : kind !== 'rollback'; };
         const verbatim = kind === 'verbatim' || kind === 'replaced';
+        if (kind === 'reinstall') {
+            assert.equal(await compiler.reinstallLoaded({}, finish), false);
+            assert.equal(compiler.facts().reinstall[0], 'AVAILABLE');
+            assert.deepEqual([visible, cleared, finished], ['old', 0, 0]);
+        }
         const result = verbatim ? compiler.loadVerbatim(doc('pending'))
-            : kind === 'reproject' ? compiler.reconcileLoaded() : compiler.reinstallLoaded({}, finish);
+            : kind === 'reproject' ? compiler.reconcileLoaded() : compiler.reinstallLoaded({ approved: () => true }, finish);
         await settle();
         if (kind === 'normal' || kind === 'rollback') {
             assert.equal(await result, true);

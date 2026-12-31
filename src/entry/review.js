@@ -105,24 +105,29 @@ function render(data) {
         ]);
         document.getElementById('source-text').textContent = data.code;
     } else if (data.kind === 'function-data') {
-        elements.exportTitle.textContent = '추가할 블록';
-        elements.capabilityTitle.textContent = '사용하는 Entry 블록';
-        elements.deltaTitle.textContent = '블록을 처음 사용할 때 생길 변경';
+        const hasBlocks = data.functions.length > 0;
+        elements.exportTitle.textContent = hasBlocks ? '추가할 블록' : '편집기 도구';
+        elements.capabilityTitle.textContent = '사용하는 기능';
+        elements.deltaTitle.textContent = hasBlocks ? '블록을 처음 사용할 때 생길 변경' : '설치 후';
         renderList(
             elements.exports,
-            data.functions.map((item) => `${item.id} · ${item.kind} · ${item.visibility}`),
+            hasBlocks
+                ? data.functions.map((item) => `${item.id} · ${item.kind} · ${item.visibility}`)
+                : [data.package.name],
         );
-        renderList(
-            elements.capabilities,
-            data.blocks.map((item) => item.meaning),
-        );
+        renderList(elements.capabilities, [
+            ...(data.features || []),
+            ...data.blocks.map((item) => item.meaning),
+        ]);
         renderList(
             elements.delta,
-            data.delta.map((item) =>
-                collisions.has(item.id)
-                    ? `${item.type} 함수 ${item.id} · 작품의 기존 함수 유지`
-                    : `${item.type} 함수 ${item.id} · 블록을 처음 사용할 때 생성`,
-            ),
+            hasBlocks
+                ? data.delta.map((item) =>
+                      collisions.has(item.id)
+                          ? `${item.type} 함수 ${item.id} · 작품의 기존 함수 유지`
+                          : `${item.type} 함수 ${item.id} · 블록을 처음 사용할 때 생성`,
+                  )
+                : ['플러그인 목록에서 사용할 수 있습니다. 작품에 블록이나 함수를 추가하지 않습니다.'],
         );
     } else {
         const [primary, ...additional] = data.sections || [];
@@ -240,13 +245,15 @@ async function confirm(event) {
                         ? result.codeAvailable
                             ? '코드 플러그인을 설치했습니다. 작업을 저장한 뒤 편집기를 새로 고쳐 주세요.'
                             : '설치했습니다. 크롬에서 사용자 스크립트를 허용하기 전에는 실행되지 않습니다.'
-                        : review.kind === 'function-data'
-                          ? result.presentation === 'PRESENTED'
-                              ? '플러그인을 설치했습니다. 블록 탭이 준비됐습니다.'
-                              : '설치했지만 블록 탭을 표시하지 못했습니다. 작업을 저장한 뒤 편집기를 다시 열어 주세요.'
-                          : result.surfaces === 'SURFACE_READY'
-                            ? '플러그인을 설치했습니다. 편집 영역 선택이 준비됐습니다.'
-                            : '설치했지만 편집 영역을 준비하지 못했습니다. 작업을 저장한 뒤 편집기를 다시 열어 주세요.';
+                        : review.kind === 'function-data' && !review.functions.length
+                          ? '설치했습니다. 설치한 도구와 설정에서 열어 보세요.'
+                          : review.kind === 'function-data'
+                            ? result.presentation === 'PRESENTED'
+                                ? '플러그인을 설치했습니다. 블록 탭이 준비됐습니다.'
+                                : '설치했지만 블록 탭을 표시하지 못했습니다. 작업을 저장한 뒤 편집기를 다시 열어 주세요.'
+                            : result.surfaces === 'SURFACE_READY'
+                              ? '플러그인을 설치했습니다. 편집 영역 선택이 준비됐습니다.'
+                              : '설치했지만 편집 영역을 준비하지 못했습니다. 작업을 저장한 뒤 편집기를 다시 열어 주세요.';
             sessionStorage.setItem(
                 'entryroot.resultCoordinate',
                 `${review.package.id}@${review.package.version}`,

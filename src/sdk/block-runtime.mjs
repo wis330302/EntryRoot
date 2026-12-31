@@ -1,11 +1,7 @@
 'use strict';
 
-import {
-    BLOCK_RUNTIME_FOUNDATION_ID,
-    BLOCK_RUNTIME_PROFILE,
-} from '../foundations/block-runtime/provider.mjs';
-
-export { BLOCK_RUNTIME_FOUNDATION_ID, BLOCK_RUNTIME_PROFILE };
+export const BLOCK_RUNTIME_FOUNDATION_ID = 'org.entryroot.foundation.block-runtime';
+export const BLOCK_RUNTIME_PROFILE = 'entryroot.block-runtime/1';
 
 export function defineBlockRuntimeResource(bundle, specification) {
     const state = bundle?.[Symbol.for('entryroot.plugin-bundle.builder/1')];

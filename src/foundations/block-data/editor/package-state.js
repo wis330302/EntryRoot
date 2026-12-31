@@ -15,6 +15,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('package-state'
         compactPrivateFunctionPlan,
         functionModelIsStored,
         selectScalarStatePlan,
+        lazyImportSwaps,
     } = bindings;
     let stateResource, sharedStateModel, virtualServiceFunctionIds;
     link((ports) => {
@@ -22,7 +23,6 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('package-state'
     });
 
     const LAZY_OPTIONAL_IMPORTS = true;
-    const lazyImportSwaps = new WeakMap();
     const lazyFallbackName = (use) => `${use.fallbackState.name} · ${use.id}`;
     const ownFunctionPrefixes = (plan) => {
         const prefix = plan.package.admittedDigest.slice(0, 24);
@@ -429,7 +429,6 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('package-state'
 
     return {
         LAZY_OPTIONAL_IMPORTS,
-        lazyImportSwaps,
         lazyFallbackName,
         ownFunctionPrefixes,
         unreadSharedLists,

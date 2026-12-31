@@ -205,10 +205,11 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('native-contrac
         };
     };
     // 어댑터는 대상 블록의 입력과 문장 구조가 선언과 일치할 때만 적용한다.
-    const resolveNativeAdapterPlan = (plan) => {
+    const resolveNativeAdapterPlan = (plan, inactiveNativeTypes = []) => {
         validatePlan(plan);
         const claims = new Map();
         const addClaim = (nativeType, adapter) => {
+            if (inactiveNativeTypes.includes(nativeType)) return;
             if (!claims.has(nativeType)) claims.set(nativeType, []);
             claims.get(nativeType).push(adapter);
         };

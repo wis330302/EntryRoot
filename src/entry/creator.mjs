@@ -1,5 +1,6 @@
 import { stageFiles } from './index.js';
-import { actions, makeCollection } from './collection.mjs';
+import { actions, arity, makeCollection } from './collection.mjs';
+import { formulaFunctions } from '../sdk/formula.mjs';
 import { admitPackage } from '../foundation/admission.mjs';
 import { CATALOG, describeCommit } from '../foundation/catalog.mjs';
 
@@ -9,10 +10,35 @@ const rows = get('block-rows');
 const title = get('collection-name');
 const status = get('creator-status');
 const draftKey = 'entryroot.collection.draft';
+const readStep = (row) => ({
+    action: row.querySelector('[name=action]').value,
+    formula: row.querySelector('[name=formula]').value,
+});
 const readRows = () =>
-    Array.from(rows.children, (row) =>
-        Object.fromEntries([...row.querySelectorAll('input, select')].map((el) => [el.name, el.value])),
-    );
+    Array.from(rows.children, (row) => {
+        const first = readStep(row);
+        return {
+            name: row.querySelector('[name=name]').value,
+            ...first,
+            ...(first.action === 'value'
+                ? {}
+                : {
+                      steps: Array.from(row.querySelector('[data-steps]').children, readStep),
+                      otherwise: Array.from(row.querySelector('[data-otherwise]').children, readStep),
+                      condition: row.querySelector('[name=condition]').value,
+                      times: row.querySelector('[name=times]').value,
+                  }),
+        };
+    });
+
+get('formula-help').addEventListener('click', (event) => {
+    const help = get('formula-list');
+    help.hidden = !help.hidden;
+    event.currentTarget.setAttribute('aria-expanded', String(!help.hidden));
+});
+get('formula-functions').textContent = formulaFunctions
+    .map((item) => item.name + '(' + ['x', 'y', 'z'].slice(0, item.arguments).join(', ') + ')')
+    .join(' · ');
 
 function styleField(field) {
     field.style.cssText =
@@ -34,27 +60,116 @@ function show(message) {
     status.hidden = false;
 }
 
+const sections = new Map([
+    ['move_direction', '움직임과 대기'],
+    ['show', '생김새'],
+    ['speak', '대화와 글상자'],
+    ['brush_stamp', '붓'],
+    ['sound_something_with_block', '소리'],
+    ['timer_start', '초시계'],
+    ['remember', '모음 데이터'],
+    ['wait_until', '조건 대기'],
+]);
+
+function stepFields(node, step, first, update) {
+    const action = node.querySelector('[name=action]');
+    const formula = node.querySelector('[name=formula]');
+    let parent = action;
+    for (const [value, label] of actions) {
+        if (!first && value === 'value') continue;
+        if (sections.has(value)) {
+            parent = document.createElement('optgroup');
+            parent.label = sections.get(value);
+            action.append(parent);
+        }
+        parent.append(new Option(label, value));
+    }
+    [action, formula].forEach(styleField);
+    action.value =
+        actions.has(step.action) && (first || step.action !== 'value')
+            ? step.action
+            : action.options[0].value;
+    formula.value = step.formula || '';
+    const sync = () => {
+        const size = arity(action.value);
+        formula.required = size > 0;
+        formula.disabled = !size;
+        if (!size) formula.value = '';
+        formula.placeholder =
+            action.value === 'wait_until' ? 'x > 0' : ['입력 없음', 'x * 2', 'x, y', '1, x, y'][size];
+        update?.(action.value);
+    };
+    action.addEventListener('input', sync);
+    action.addEventListener('change', () => {
+        sync();
+        draft();
+    });
+    sync();
+    return action;
+}
+
 function add(row) {
     const group = get('block-row').content.firstElementChild.cloneNode(true);
     const name = group.querySelector('[name=name]');
-    const action = group.querySelector('[name=action]');
-    const formula = group.querySelector('[name=formula]');
-    const remove = group.querySelector('button');
-    for (const [value, label] of actions) action.add(new Option(label, value));
+    const remove = group.querySelector('[name=remove]');
+    const more = group.querySelector('[name=add-step]');
+    const alternative = group.querySelector('[name=add-else]');
+    const steps = group.querySelector('[data-steps]');
+    const otherwise = group.querySelector('[data-otherwise]');
+    const command = group.querySelector('[data-command]');
+    styleField(name);
     name.value = row.name;
-    action.value = row.action;
-    formula.value = row.formula;
-    [name, action, formula].forEach(styleField);
+    for (const key of ['times', 'condition']) {
+        const field = group.querySelector('[name=' + key + ']');
+        field.value = row[key] || '';
+        styleField(field);
+    }
+    const checkLimit = () => {
+        more.disabled = alternative.disabled = steps.childElementCount + otherwise.childElementCount >= 31;
+        group.querySelector('[name=condition]').required = !command.hidden && otherwise.childElementCount > 0;
+    };
+    const addStep = (step, list = steps) => {
+        const el = get('block-step').content.firstElementChild.cloneNode(true);
+        const select = stepFields(el, step, false);
+        const other = list === otherwise;
+        if (other) select.parentElement.firstChild.textContent = '다른 경우';
+        el.querySelector('button').addEventListener('click', () => {
+            el.remove();
+            checkLimit();
+            (other ? alternative : more).focus();
+            draft();
+        });
+        list.append(el);
+        checkLimit();
+        return select;
+    };
+    for (const step of row.steps || []) addStep(step);
+    for (const step of row.otherwise || []) addStep(step, otherwise);
+    stepFields(group, row, true, (action) => {
+        command.hidden = steps.hidden = otherwise.hidden = action === 'value';
+        checkLimit();
+        for (const field of group.querySelectorAll('[data-steps] input, [data-otherwise] input')) {
+            field.required = !command.hidden && !field.disabled;
+        }
+    });
+    more.addEventListener('click', () => {
+        addStep({ action: 'move_x', formula: 'x' }).focus();
+        draft();
+    });
+    alternative.addEventListener('click', () => {
+        addStep({ action: 'move_y', formula: 'y' }, otherwise).focus();
+        draft();
+    });
     remove.addEventListener('click', () => {
         if (rows.childElementCount < 2) return;
         const focus = group.nextElementSibling || group.previousElementSibling;
         group.remove();
-        rows.querySelector('button').disabled = rows.childElementCount === 1;
-        focus.querySelector('input').focus();
+        rows.querySelector('[name=remove]').disabled = rows.childElementCount === 1;
+        focus.querySelector('[name=name]').focus();
         draft();
     });
     rows.append(group);
-    rows.querySelector('button').disabled = rows.childElementCount === 1;
+    rows.querySelector('[name=remove]').disabled = rows.childElementCount === 1;
     return name;
 }
 

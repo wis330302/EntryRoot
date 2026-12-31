@@ -1,10 +1,7 @@
 'use strict';
 
-import {
-    BLOCK_AUTHORING_FOUNDATION_ID,
-    BLOCK_AUTHORING_PROFILE,
-} from '../foundations/block-authoring/provider.mjs';
-export { BLOCK_AUTHORING_FOUNDATION_ID, BLOCK_AUTHORING_PROFILE };
+export const BLOCK_AUTHORING_FOUNDATION_ID = 'org.entryroot.foundation.block-authoring';
+export const BLOCK_AUTHORING_PROFILE = 'entryroot.block-authoring/1';
 
 export function defineBlockAuthoringResource(bundle, specification) {
     const state = bundle?.[Symbol.for('entryroot.plugin-bundle.builder/1')];

@@ -27,9 +27,9 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('first-use', (b
         refreshNativeAdapterConfiguration,
         groupedFirstUseFunctionModels,
     } = bindings;
-    let reconnectUse;
+    let reconnectUse, scheduleLazyImportRepresent;
     link((ports) => {
-        ({ reconnectUse } = ports);
+        ({ reconnectUse, scheduleLazyImportRepresent } = ports);
     });
 
     const resolveCategoryAppearance = (category, menu) => {
@@ -444,6 +444,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('first-use', (b
             use.committed = true;
         }
         use.packageState.active = false;
+
+        if (use.committed) scheduleLazyImportRepresent(use.packageState);
     };
 
     const prepareObjectFirstUseOriginal = (

@@ -1,6 +1,6 @@
 {
   "name": "entryroot",
-  "version": "0.0.11",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -10,7 +10,9 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "npm run build && node --test tests/*.test.mjs",
+    "test": "npm run build && node examples/sdk/build.mjs --check && node --test tests/*.test.mjs",
+    "example:sdk": "node examples/sdk/build.mjs",
+    "plugin:check": "node tools/check_erp_data.mjs",
     "test:browser": "npm run build && node tests/import.chromium.mjs",
     "test:entry": "npm run build && node tests/entry.chromium.mjs",
     "plugin:pack": "node scripts/pack-code.mjs",

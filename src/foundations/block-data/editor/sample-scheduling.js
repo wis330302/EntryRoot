@@ -199,7 +199,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('sample-schedul
                     touched = true;
                     return exportShapedBlock(sampleLeadThread(state.plan.projectService, thread, item.id));
                 }
-                if (leadsOnly) return thread;
+                if (leadsOnly || !state) return thread;
 
                 const guarded = shortcutGuardIn(thread);
                 const base = guarded ? [thread[0], ...thread.slice(2)] : thread;
@@ -263,7 +263,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('sample-schedul
                 if (key) seen.add(key);
                 if (paths && key && !leadService)
                     paths.push([thread[0].params[1], item.id, shortcutGuardIn(thread)]);
-                if (shortcutGuardIn(thread)) {
+
+                if (key && shortcutGuardIn(thread)) {
                     touched = true;
                     next.push([thread[0], ...thread.slice(2)]);
                 } else next.push(thread);
@@ -373,7 +374,11 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('sample-schedul
                             leads = [];
                         for (const candidate of code?.getThreads?.() || []) {
                             const blocks = candidate.getBlocks();
-                            if (leadThreadIn(blocks)) leads.push(candidate);
+                            if (
+                                leadThreadIn(blocks) &&
+                                service.sampleGate?.leadMessageId === blocks[0].params?.[1]
+                            )
+                                leads.push(candidate);
                             if (isSampleThreadOf(blocks, packageState)) samples.push(candidate);
                         }
                         if (!samples.length && !leads.length) continue;

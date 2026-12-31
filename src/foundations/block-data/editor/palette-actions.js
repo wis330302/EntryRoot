@@ -93,6 +93,17 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('palette-action
                 const reason =
                     (current.status !== 'CAPTURED' && current.code) ||
                     (recorded ? outcome : 'FIRST_USE_PREPARE_FAILED');
+                if (
+                    reason === 'ENTRY_PACKAGE_UPDATE_PENDING' ||
+                    (reason === 'ENTRY_HOST_SERVICE_OBJECT_CHANGED' &&
+                        artifactCompilerOwner?.facts?.().reinstall?.[0] === 'AVAILABLE')
+                ) {
+                    Entry.toast?.warning?.(
+                        'EntryRoot 플러그인',
+                        '저장된 버전과 함께 쓸 수 없는 블록입니다. 원본을 저장한 뒤 플러그인 관리에서 블록 업데이트를 선택하세요.',
+                    );
+                    return;
+                }
                 Entry.toast?.warning?.(
                     'EntryRoot 플러그인',
                     `플러그인 블록을 꺼내지 못했습니다 (${reason}).`,
@@ -101,7 +112,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('palette-action
             if (failed) {
                 const messages = {
                     PROVIDER_AMBIGUOUS:
-                        '같은 기능을 제공하는 플러그인이 둘 이상이라 원래 블록을 유지했습니다.',
+                        '같은 값을 제공하는 플러그인이 여러 개입니다. 플러그인 관리에서 공유 값에 사용할 플러그인을 선택하세요.',
                     PROVIDER_KIND_MISMATCH: '공유 기능의 값 종류가 맞지 않아 원래 블록을 유지했습니다.',
                     PROVIDER_MISSING: '필요한 공유 기능을 찾지 못해 원래 블록을 유지했습니다.',
                 };
@@ -155,6 +166,15 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('palette-action
                 if (!origin || !current) return;
                 const distance = Math.hypot(current.pageX - origin.x, current.pageY - origin.y);
                 if (distance <= Entry.BlockView.DRAG_RADIUS) return;
+
+                if (artifactCompilerOwner?.packageUpdatePending?.(packageState.plan)) {
+                    packageState.lastFirstUseOutcome = 'ENTRY_PACKAGE_UPDATE_PENDING';
+                    failed = true;
+                    showFailure();
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    return;
+                }
                 if (needsObjectBinding) {
                     try {
                         missingHostServices(packageState, true);

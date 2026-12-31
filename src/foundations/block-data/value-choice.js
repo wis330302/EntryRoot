@@ -90,10 +90,12 @@
         const own = objectId && (targetId === 'self' || String(targetId) === objectId);
         if (lookup?.cell) return lookup.cell(self, selfPattern, shared, own ? objectId : null);
         if (self && own) {
-            const ids = lookup.ownLists(objectId, selfPattern);
-            if (ids.length === 1) {
-                return { kind: 'list', id: ids[0], index: self.index };
-            }
+            const scalar = self.kind === 'variable';
+            const ids = lookup.ownIds(objectId, selfPattern, scalar);
+            if (ids.length === 1)
+                return scalar
+                    ? { kind: 'variable', id: ids[0] }
+                    : { kind: 'list', id: ids[0], index: self.index };
         }
         if (shared && lookup.has(shared.kind, shared.entryId)) {
             return shared.kind === 'list'
@@ -132,11 +134,11 @@
         if (lookup) return lookup;
         const variables = Array.isArray(artifact?.variables) ? artifact.variables : [];
         return {
-            ownLists: (objectId, pattern) =>
+            ownIds: (objectId, pattern, scalar) =>
                 variables
                     .filter(
                         (item) =>
-                            item?.variableType === 'list' &&
+                            item?.variableType === (scalar ? 'variable' : 'list') &&
                             String(item.object ?? '') === objectId &&
                             pattern.test(String(item.id ?? '')),
                     )
@@ -154,8 +156,8 @@
         const lists = Array.isArray(container?.lists_) ? container.lists_ : [];
         const variables = Array.isArray(container?.variables_) ? container.variables_ : [];
         return {
-            ownLists: (objectId, pattern) =>
-                lists
+            ownIds: (objectId, pattern, scalar) =>
+                (scalar ? variables : lists)
                     .filter(
                         (item) =>
                             String(item?.object_ ?? '') === objectId && pattern.test(String(item?.id_ ?? '')),
@@ -568,8 +570,8 @@
             typeof cell === 'object' &&
             /^[0-9a-f]{24}$/.test(String(cell.prefix)) &&
             /^[0-9a-z]{4}$/.test(String(cell.suffix)) &&
-            Number.isInteger(cell.index) &&
-            cell.index >= 1,
+            ((cell.kind === 'variable' && cell.index === undefined) ||
+                (cell.kind === undefined && Number.isInteger(cell.index) && cell.index >= 1)),
         );
     const validSharedCell = (cell) =>
         cell === null ||
