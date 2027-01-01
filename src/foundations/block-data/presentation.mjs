@@ -32,10 +32,22 @@ export function buildBlockPresentation(byCoordinate, providerRegistry, selection
     const packages = [];
     const archivePackages = [];
     const contributions = [];
+    const dropdowns = [];
     for (const record of [...byCoordinate.values()].filter(Boolean)) {
         try {
             const { admitted, blockAdmission } = record;
             const blockDocument = blockAdmission.document;
+            if (!record.presentationArchive && blockDocument.dropdowns?.length) {
+                dropdowns.push({
+                    packageId: blockDocument.package.id,
+                    digest: blockAdmission.admittedDigest,
+                    name: globalThis[Symbol.for('entryroot.dropdown-options/1')].displayName(
+                        blockDocument.package.name,
+                        blockDocument.package.id,
+                    ),
+                    rules: blockDocument.dropdowns,
+                });
+            }
             if (!blockDocument.functions.length) continue;
             const basePlan = buildCommitPlan(blockDocument, blockAdmission.admittedDigest);
             const plan = applyEditorDefaults(basePlan, blockDocument.editor, record.editorSettings);
@@ -152,5 +164,11 @@ export function buildBlockPresentation(byCoordinate, providerRegistry, selection
     packages.forEach((item, index) => {
         item.plan = resolvedPlans[index];
     });
-    return { packages, archives: approvedArchives };
+    return {
+        packages,
+        archives: approvedArchives,
+        ...(dropdowns.length
+            ? { dropdowns: globalThis[Symbol.for('entryroot.dropdown-options/1')].ordered(dropdowns) }
+            : {}),
+    };
 }

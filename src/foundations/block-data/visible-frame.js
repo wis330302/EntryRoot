@@ -387,19 +387,32 @@
         const ids = new Set(base.objects.map((item) => item?.id));
         const scenes = new Set(base.scenes.map((scene) => scene?.id));
 
-        const last = new Map();
-        base.objects.forEach((item, index) => {
-            if (needed.has(item?.scene)) last.set(item.scene, index);
-        });
-        const objects = [];
-        base.objects.forEach((item, index) => {
-            objects.push(item);
+        const slots = new Map();
+        for (const item of base.objects) {
             const id = item?.scene;
-            if (last.get(id) === index && typeof id === 'string' && scenes.has(id) && !ids.has(PREFIX + id)) {
-                objects.push(drawer(id));
+            if (typeof id !== 'string' || !needed.has(id) || !scenes.has(id)) continue;
+            const slot = slots.get(id);
+            if (!slot) slots.set(id, { first: item, last: item });
+            else {
+                if (!slot.service && SERVICE.test(item.id)) slot.service = item;
+                slot.last = item;
             }
-        });
-        if (objects.length === base.objects.length) return base;
+        }
+        const packed = shared && keepSaved(base);
+        for (const [id, slot] of slots) {
+            if (!ids.has(PREFIX + id)) slot.frame = drawer(id);
+            else if (packed && slot.service && isDrawer(slot.last)) slot.frame = slot.last;
+            else slots.delete(id);
+        }
+        if (!slots.size) return base;
+        const objects = [];
+        for (const item of base.objects) {
+            const slot = slots.get(item?.scene);
+            if (slot && item === slot.frame) continue;
+            if (slot && item === slot.service) objects.push(slot.frame);
+            objects.push(item);
+            if (slot && !slot.service && item === slot.first) objects.push(slot.frame);
+        }
         return { ...base, objects, functions: shared ? functions : [...functions, frameFunction()] };
     };
 
@@ -416,17 +429,13 @@
         if (
             !current.length ||
             required.length !== current.length ||
-            !current.every(
-                (item, i) =>
-                    item.id === required[i].id &&
-                    essenceOf(item.script) === CURRENT_SCRIPT &&
-                    boldFont(item.entity?.font),
-            )
+            !current.every((item) => essenceOf(item.script) === CURRENT_SCRIPT && boldFont(item.entity?.font))
         )
             return next;
         if (objects.every((item, i) => item?.id === next.objects[i]?.id)) return project;
 
         const existing = new Map(current.map((item) => [item.id, item]));
+        if (!required.every((item) => existing.has(item.id))) return next;
         return { ...project, objects: next.objects.map((item) => existing.get(item?.id) || item) };
     };
 

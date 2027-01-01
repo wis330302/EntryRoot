@@ -317,8 +317,8 @@
             sameRead(actual.params[keys.INDEX], expected.params[keys.INDEX])
         );
     };
-    const configuredValueFor = (nativeBlock, base) =>
-        [...choices.values()].find((item) => item.nativeBlock === nativeBlock && item.base === base)?.value;
+    const origin = (item) => item.ownerKey.slice(0, 24) + '_' + (item.original || item.value).slice(10);
+    const markedBase = (id, tag) => id + (tag ? 'erv_' + tag + '_' : '') + MARK.base;
 
     const visit = (value, rewrite) => {
         if (Array.isArray(value)) {
@@ -361,11 +361,13 @@
         const record = known.get(value) || saved;
         if (!record || record.nativeBlock !== block.type) return block;
         const id = String(block.id ?? `ervc${stats.compiled}`);
-        const base = { ...block, id: `${id}${MARK.base}`, params: block.params.slice() };
-        base.params[keys[native.param]] = record.base;
         const configuration = choices.get(value) || saved;
         const targetId = block.params[keys[native.target]];
         const source = resolveSource(configuration, objectId, targetId, lookup);
+
+        const tag = record.competing || !configuration ? origin(record) : '';
+        const base = { ...block, id: markedBase(id, tag), params: block.params.slice() };
+        base.params[keys[native.param]] = record.base;
         const calcKeys = keysOf('calc_basic');
         const params = emptyParams('calc_basic');
         params[calcKeys.LEFTHAND] = scaledChoice(configuration)
@@ -393,36 +395,39 @@
             outerLeft.params[calcKeys.OPERATOR] === 'DIVIDE'
                 ? outerLeft.params[calcKeys.LEFTHAND]
                 : outerLeft;
-        if (
-            !isBlock(left) ||
-            left.id !== `${block.id}${MARK.base}` ||
-            !Object.hasOwn(NATIVE, left.type) ||
-            !Array.isArray(left.params)
-        )
-            return block;
+        if (!isBlock(left) || !Object.hasOwn(NATIVE, left.type) || !Array.isArray(left.params)) return block;
         const native = NATIVE[left.type];
         const keys = keysOf(left.type);
-        const value = configuredValueFor(left.type, left.params[keys[native.param]]);
-        if (!value) return block;
-        const configuration = choices.get(value);
         const targetId = left.params[keys[native.target]];
-        const source = resolveSource(configuration, objectId, targetId, lookup);
-
+        const tagged = left.id !== markedBase(block.id);
         const readMatches = (actual, expectedSource, marks) =>
             sameRead(actual, readBlock(block.id, expectedSource, marks)) ||
             sameRead(actual, readBlock(block.id, null, marks));
-        if (!readMatches(right, source, OFFSET_MARKS)) return block;
+        let value;
+        for (const configuration of choices.values()) {
+            if (
+                configuration.nativeBlock !== left.type ||
+                configuration.base !== left.params[keys[native.param]] ||
+                (tagged && left.id !== markedBase(block.id, origin(configuration)))
+            )
+                continue;
+            if (!readMatches(right, resolveSource(configuration, objectId, targetId, lookup), OFFSET_MARKS))
+                continue;
+            if (
+                scaled &&
+                (!scaledChoice(configuration) ||
+                    !readMatches(
+                        outerLeft.params[calcKeys.RIGHTHAND],
+                        resolveScale(configuration, objectId, targetId, lookup),
+                        SCALE_MARKS,
+                    ))
+            )
+                continue;
 
-        if (
-            scaled &&
-            (!scaledChoice(configuration) ||
-                !readMatches(
-                    outerLeft.params[calcKeys.RIGHTHAND],
-                    resolveScale(configuration, objectId, targetId, lookup),
-                    SCALE_MARKS,
-                ))
-        )
-            return block;
+            if (value !== undefined) return block;
+            value = configuration.value;
+        }
+        if (value === undefined) return block;
         const params = left.params.slice();
         params[keys[native.param]] = value;
         stats.restored += 1;
@@ -499,7 +504,9 @@
         if (
             block?.type !== 'calc_basic' ||
             typeof block.id !== 'string' ||
-            (leftId !== `${block.id}${MARK.base}` && leftId !== `${block.id}${MARK.scale}`)
+            (leftId !== markedBase(block.id) &&
+                leftId !== block.id + MARK.scale &&
+                !String(leftId).startsWith(block.id + 'erv_'))
         )
             return null;
         try {
@@ -589,6 +596,10 @@
             item &&
             typeof item.ownerKey === 'string' &&
             /^[0-9a-f]{64}$/.test(item.ownerKey) &&
+            (item.packageId === undefined ||
+                (typeof item.packageId === 'string' &&
+                    item.packageId.length <= 128 &&
+                    /^[a-z][a-z0-9.-]+$/.test(item.packageId))) &&
             Object.hasOwn(NATIVE, item.nativeBlock) &&
             typeof item.value === 'string' &&
             /^entryroot_[a-z][a-z0-9_]{0,31}$/.test(item.value) &&
@@ -606,38 +617,53 @@
         contract: CONTRACT,
         recoverUncompiled: (source) => compile(source).artifact,
         configure(specification) {
-            if (!specification || !Array.isArray(specification.choices) || specification.choices.length > 32)
+            if (
+                !specification ||
+                !Array.isArray(specification.choices) ||
+                specification.choices.length > 4096
+            )
                 return null;
             if (specification.choices.some((item) => !validConfiguration(item))) return null;
             const next = new Map();
-            const pairs = new Set();
             const rejected = [];
-
+            const counts = new Map();
+            const group = (item) => item.nativeBlock + '.' + item.base;
             const ordered = specification.choices
                 .slice()
-                .sort((left, right) =>
-                    `${left.ownerKey}\u0000${left.value}`.localeCompare(
-                        `${right.ownerKey}\u0000${right.value}`,
-                        'en',
-                    ),
+                .sort(
+                    (a, b) =>
+                        a.ownerKey.localeCompare(b.ownerKey, 'en') || a.value.localeCompare(b.value, 'en'),
                 );
+            const captions = new Set();
+            for (const item of ordered) counts.set(group(item), (counts.get(group(item)) || 0) + 1);
             for (const item of ordered) {
-                const record = known.get(item.value);
-                const pair = `${item.nativeBlock}\u0000${item.base}`;
-
-                const code = next.has(item.value)
+                const owner = item.packageId || item.ownerKey;
+                const previous = known.get(item.value) || next.get(item.value) || stored.get(item.value);
+                const scoped = item.value + ':' + owner;
+                const conflict =
+                    previous && previous.ownerKey !== item.ownerKey && previous.packageId !== owner;
+                const value = conflict || known.has(scoped) ? scoped : item.value;
+                const record = known.get(value);
+                const code = next.has(value)
                     ? 'DUPLICATE_VALUE'
                     : record && (record.nativeBlock !== item.nativeBlock || record.base !== item.base)
                       ? 'MEANING_CHANGED'
-                      : pairs.has(pair)
-                        ? 'DUPLICATE_BASE'
-                        : null;
+                      : null;
                 if (code) {
                     rejected.push(Object.freeze({ ownerKey: item.ownerKey, value: item.value, code }));
                     continue;
                 }
-                pairs.add(pair);
-                next.set(item.value, bindValue(item));
+                const competes = counts.get(group(item)) > 1;
+                const id = item.packageId || item.ownerKey.slice(0, 8);
+                const source = globalThis[Symbol.for('entryroot.dropdown-options/1')]?.displayName(
+                    item.providerName,
+                    id,
+                );
+                const base = competes ? item.label + ' · ' + (source || id) : item.label;
+                let label = base;
+                for (let n = 2; captions.has(label); n++) label = '(' + n + ') ' + base;
+                captions.add(label);
+                next.set(value, bindValue({ ...item, value, label, competes, original: item.value }));
             }
             if ((next.size || known.size) && !ensureRegistered()) return null;
             const nativeBlocks = new Set([
@@ -655,6 +681,10 @@
                     Object.freeze({
                         nativeBlock: configuration.nativeBlock,
                         base: configuration.base,
+                        ownerKey: configuration.ownerKey,
+                        packageId: configuration.packageId,
+                        original: configuration.original,
+                        competing: configuration.competes || !!known.get(value)?.competing,
                     }),
                 );
             }

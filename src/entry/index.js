@@ -4,6 +4,7 @@ import { showModePicker } from './mode.mjs';
 import { renderEditorTools } from './tool-panel.mjs';
 import { connectPictureCopy } from './picture-copy.mjs';
 import { connectCompactCopy } from './compact-copy.mjs';
+import { connectCodeReport } from './code-report.mjs';
 import { actions } from '../sdk/actions.mjs';
 
 const elements = {
@@ -614,6 +615,7 @@ export async function stageFiles(files) {
                         ERP_PACKAGE_COORDINATE_COLLISION:
                             '같은 ID와 버전으로 내용이 다른 파일이 있습니다. 새 버전으로 만들어 주세요.',
                         ERP_EDITOR_INVALID: '편집 도구의 설정이나 동작을 확인해 주세요.',
+                        ERP_DROPDOWN_INVALID: '드롭다운 대상, 항목 이름과 연결한 함수를 확인해 주세요.',
                         ERP_PRESENTATION_INVALID: '블록의 입력 칸이나 선택지 구성을 확인해 주세요.',
                     }[error.code] ||
                     error.code ||
@@ -721,6 +723,7 @@ try {
     document.getElementById('creator').hidden = false;
     connectPictureCopy(document.getElementById('picture-copy'));
     connectCompactCopy(document.getElementById('compact-copy'));
+    connectCodeReport(document.getElementById('code-report'));
     if (initial.inventory.editorMode === 'lite') {
         document.getElementById('file-help').textContent =
             '내 블록을 만들거나 .erp 블록 모음을 불러온 뒤 검토하고 설치하세요.';

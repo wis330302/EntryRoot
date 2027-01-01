@@ -124,6 +124,7 @@ const REQUIRED_CODES = Object.freeze([
     'ERP_FORBIDDEN_AUTHORITY_FORM',
     'ERP_PRESENTATION_INVALID',
     'ERP_EDITOR_INVALID',
+    'ERP_DROPDOWN_INVALID',
     'ERP_TYPED_DOCUMENT_LIMIT',
 ]);
 
@@ -765,7 +766,15 @@ function validateFunctionDocument(document, catalog) {
             'objectState',
             'projectService',
             ...(catalog.formatVersion === '7'
-                ? ['provides', 'uses', 'nativeAdapters', 'valueChoices', 'presentation', 'editor']
+                ? [
+                      'provides',
+                      'uses',
+                      'nativeAdapters',
+                      'valueChoices',
+                      'presentation',
+                      'editor',
+                      'dropdowns',
+                  ]
                 : []),
         ],
         '',
@@ -808,12 +817,14 @@ function validateFunctionDocument(document, catalog) {
     }
 
     expectArray(document.package.categories, '/package/categories');
-    const editorOnly = document.editor !== undefined && !document.package.categories.length;
+    const editorOnly =
+        (document.editor !== undefined || document.dropdowns !== undefined) &&
+        !document.package.categories.length;
     if (editorOnly) {
         exactKeys(
             document,
-            ['format', 'formatVersion', 'package', 'requires', 'functions', 'editor'],
-            [],
+            ['format', 'formatVersion', 'package', 'requires', 'functions'],
+            ['editor', 'dropdowns'],
             '',
         );
         if (!Array.isArray(document.functions) || document.functions.length)
@@ -1770,6 +1781,22 @@ function validateFunctionDocument(document, catalog) {
         if (typed.nodes > ACTIVE.typed.maxNodesPerPackage) {
             reject('ERP_TYPED_DOCUMENT_LIMIT', '/projectService');
         }
+    }
+    if (document.dropdowns !== undefined) {
+        const menu = globalThis[Symbol.for('entryroot.dropdown-options/1')];
+        if (!menu.valid(document.dropdowns, (id) => functions.get(id)?.item.visibility === 'public')) {
+            reject('ERP_DROPDOWN_INVALID', '/dropdowns');
+        }
+        document.dropdowns.forEach((row, i) =>
+            row.options.forEach((item, j) =>
+                assertLocalizedLabels(
+                    item.labels,
+                    '/dropdowns/' + i + '/options/' + j + '/labels',
+                    typed,
+                    false,
+                ),
+            ),
+        );
     }
     if (document.presentation !== undefined) {
         try {

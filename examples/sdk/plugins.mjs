@@ -1,5 +1,6 @@
 import {
     compute,
+    defineDropdownPackage,
     defineEditorPackage,
     definePackage,
     fact,
@@ -10,6 +11,13 @@ import {
 import { action, append, at, change, count, get, list, set, variable, when } from '../../src/sdk/actions.mjs';
 import { formula } from '../../src/sdk/formula.mjs';
 import {
+    blockDropdown,
+    collectionDropdown,
+    dropdown,
+    dropdownOption,
+    menuDropdown,
+    pluginDropdown,
+    settingDropdown,
     adapterChoice,
     category,
     choiceField,
@@ -34,6 +42,70 @@ import {
 
 const metadata = (id, name) => ({ id: 'dev.example.' + id, name, version: '1.0.0' });
 const blocks = (id, name, tab) => ({ ...metadata(id, name), categories: [category('custom', tab)] });
+
+export function shortcuts() {
+    return defineDropdownPackage(metadata('shortcuts', '블록 빠른 선택'), [
+        dropdown(menuDropdown('pictures'), dropdownOption('step', '다음 모양', { shift: 1 })),
+        dropdown(blockDropdown('locate', 'VALUE'), dropdownOption('cursor', '커서 위치', 'mouse')),
+        dropdown(
+            pluginDropdown('dev.example.waypoints', 'sign', 'word'),
+            dropdownOption('place', '중간 지점', { text: '중간' }),
+        ),
+        dropdown(
+            collectionDropdown('dev.example.grid', 'landmarks'),
+            dropdownOption('mark', '체크포인트', { text: '체크포인트' }),
+        ),
+        dropdown(
+            pluginDropdown('dev.example.grid', 'horizontal', '@choice'),
+            dropdownOption('up', '위아래 방향', 'vertical'),
+        ),
+        dropdown(settingDropdown('dev.example.grid', 'multiplier'), dropdownOption('twice', '두 배로', '2')),
+    ]);
+}
+
+export function waypoints() {
+    const center = command('center', '화면 가운데로 이동하기', [], [action('locate_xy', 0, 0)]);
+    const diagonal = command(
+        'diagonal',
+        '대각선으로 {delta} 이동',
+        [parameter('delta', 10)],
+        [action('move_x', input('delta')), action('move_y', input('delta'))],
+    );
+    return definePackage({
+        package: blocks('waypoints', '이동과 표지판', '이동도구'),
+        functions: [
+            center,
+            diagonal,
+            reporter('sign', '표지판 {word}', [parameter('word', '출발', ['출발', '도착'])], input('word')),
+        ],
+        dropdowns: [
+            dropdown(
+                blockDropdown('get_pictures', 'VALUE'),
+                dropdownOption('step', '이전 모양', { shift: -1 }),
+            ),
+            dropdown(
+                blockDropdown('locate', 'VALUE'),
+                dropdownOption('center', '화면 가운데', { call: center }),
+            ),
+            dropdown(
+                pluginDropdown('dev.example.grid', 'horizontal', '@choice'),
+                dropdownOption('diagonal', '대각 경로', { call: diagonal }),
+            ),
+            dropdown(
+                pluginDropdown('dev.example.waypoints', 'sign', 'word'),
+                dropdownOption('place', '갈림길', { text: '갈림길' }),
+            ),
+            dropdown(
+                collectionDropdown('dev.example.grid', 'landmarks'),
+                dropdownOption('mark', '돌아올 곳', { text: '귀환' }),
+            ),
+            dropdown(
+                settingDropdown('dev.example.grid', 'multiplier'),
+                dropdownOption('triple', '세 배로', '3'),
+            ),
+        ],
+    });
+}
 
 export function picture() {
     return definePackage({

@@ -290,14 +290,23 @@ test('갱신 동작은 필요한 장면에만 남기고 다른 장면에서 편�
         const original = project.objects.filter(item => item.scene === id);
         const saved = active.objects.filter(item => item.scene === id);
         assert.equal(saved[0], original[0]);
-        assert.ok(frame.isDrawer(saved.at(-1)));
-        assert.deepEqual(Array.from(saved).slice(0, -1), original);
+        assert.ok(frame.isDrawer(saved[1]));
+        assert.deepEqual(Array.from(saved).filter(item => !frame.isDrawer(item)), original);
     }
     assert.equal(active.functions.length, 2);
     const old = { ...active, objects: [...boxes, ...project.objects] };
     const migrated = frame.reprojectDrawers(old);
     assert.deepEqual(Array.from(migrated.objects, o => o.id), Array.from(active.objects, o => o.id));
     assert.equal(frame.reprojectDrawers(migrated), migrated);
+    const services = ['0000', '0001'].map(suffix => ({
+        id: 'ers0o' + 'a'.repeat(24) + suffix, scene: 'first', script: project.objects[0].script,
+    }));
+    const users = [project.objects[0], { ...project.objects[0], id: 'back' }];
+    const tail = { ...active, objects: [...users, ...services, boxes[0]] };
+    const ordered = frame.reprojectDrawers(tail);
+    assert.deepEqual(Array.from(ordered.objects), [...users, boxes[0], ...services]);
+    assert.equal(frame.reprojectDrawers(ordered), ordered);
+    assert.deepEqual(Array.from(frame.addDrawers(ordered).objects, o => o.id), Array.from(ordered.objects, o => o.id));
     boxes[0].script = boxes[0].script.replace('"1"', '"9"');
     const saved = frame.addDrawers(active);
     assert.ok(saved.objects.includes(boxes[0]));

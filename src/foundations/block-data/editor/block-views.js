@@ -27,6 +27,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('block-views', 
         /^func_(?:er_s0_[0-9a-f]{24}_[a-z][a-z0-9_-]{0,63}|ers0(?:g[0-9a-f]{48}(?:[0-9a-z]{4}|access[0-9]+)|d[0-9a-f]{48}[0-9a-z]{4}|[0-9a-f]{24}(?:[0-9a-f]{24})?[0-9a-z]{4}))$/;
     const FUNCTION_CHOICE_TYPE_COMMAND = -91007;
     const ADAPTER_CHOICE_TYPE_COMMAND = -91009;
+    const DROPDOWN_COMMAND = -91012;
 
     const withAdapterChoiceField = (template, params) => {
         const count = params.length;
@@ -297,9 +298,10 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('block-views', 
                 }
             }
         }
-        const nativeTargets = new Map(
-            [...nextTargets].map(([customType, nativeType]) => [nativeType, customType]),
-        );
+        const nativeTargets = new Map();
+        for (const [customType, nativeType] of nextTargets) {
+            if (!nativeTargets.has(nativeType)) nativeTargets.set(nativeType, customType);
+        }
         const flowOwner = globalThis[Symbol.for('entryroot.flow-choices/1')];
         for (const { code, key } of scripts) {
             const blocks = code.getBlockList?.(false) || [];
@@ -347,6 +349,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('block-views', 
         pluginFunctionType,
         FUNCTION_CHOICE_TYPE_COMMAND,
         ADAPTER_CHOICE_TYPE_COMMAND,
+        DROPDOWN_COMMAND,
         withAdapterChoiceField,
         facadeFields,
         changePresentedFunctionType,

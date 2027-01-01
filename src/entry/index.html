@@ -102,6 +102,16 @@
       <p id="compact-status" role="status" class="notice" style="margin-top:12px"></p>
       <button id="compact-download" type="button" class="secondary-button" disabled>줄인 사본 내려받기</button>
     </details>
+    <details id="code-report" class="surface-selections" hidden>
+      <summary style="cursor:pointer;font-weight:700">작품 코드 구분표</summary>
+      <p class="notice" style="margin-top:12px">저장 구조를 보고 플러그인이 자동으로 만든 부분을 구분합니다. 직접 놓은 블록과 입력값은 검토에 남깁니다. 작성자나 AI 사용 여부를 증명하지 않습니다.</p>
+      <div class="tool-fields">
+        <label>작품 파일<input id="report-project" type="file" accept=".ent" aria-describedby="report-help"></label>
+      </div>
+      <p id="report-help" class="notice">이 기기에서만 읽습니다. 원본을 바꾸지 않고 구분한 위치와 근거를 JSON으로 내보냅니다.</p>
+      <p id="report-status" role="status" class="notice" style="margin-top:12px"></p>
+      <button id="report-download" type="button" class="secondary-button" disabled>구분표 내려받기</button>
+    </details>
     <p id="file-help" class="notice">.erp 파일을 불러온 뒤 내용을 검토하고 설치하세요. 코드가 포함된 플러그인은 따로 표시됩니다.</p>
     <p id="code-permission" class="notice" hidden>페이지 직접 접근 방식만 크롬의 확장 프로그램 관리에서 EntryRoot → 세부정보 → 사용자 스크립트 허용을 켜세요. 작업을 저장한 뒤 편집기를 새로 고쳐 주세요.</p>
     <p id="status" class="status" role="status" aria-live="polite">플러그인을 확인하고 있습니다.</p>

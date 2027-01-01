@@ -52,6 +52,7 @@
         return (plan.valueChoices || []).flatMap((declaration) =>
             declaration.options.map((option) => ({
                 ownerKey: plan.package.admittedDigest,
+                packageId: plan.package.id,
                 nativeBlock: declaration.nativeBlock,
                 value: option.value,
                 label: label(option.labels),

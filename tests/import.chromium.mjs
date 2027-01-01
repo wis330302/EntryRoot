@@ -107,7 +107,7 @@ try {
     await checkFallback('#close', '×');
     await panel.locator('#close').focus();
     const tabOrder = ['#close', '#choose-files', '[data-mode="normal"]', '[data-mode="lite"]',
-        '#creator > summary', '#picture-copy > summary', '#compact-copy > summary'];
+        '#creator > summary', '#picture-copy > summary', '#compact-copy > summary', '#code-report > summary'];
     async function verifyTabCycle(order) {
         for (const [key, sequence] of [['Tab', [...order.slice(1), order[0]]],
             ['Shift+Tab', [...order.slice(1).reverse(), order[0]]]]) {
@@ -125,15 +125,21 @@ try {
     await panel.locator('#picture-copy > summary').press('Enter');
     await panel.locator('#picture-project').waitFor();
     await panel.locator('#close').focus();
-    await verifyTabCycle([...tabOrder.slice(0, -1), '#picture-project', tabOrder.at(-1)]);
+    await verifyTabCycle([...tabOrder.slice(0, -2), '#picture-project', ...tabOrder.slice(-2)]);
     await panel.locator('#picture-copy > summary').press('Enter');
     await panel.locator('#picture-project').waitFor({ state: 'hidden' });
     await panel.locator('#compact-copy > summary').press('Enter');
     await panel.locator('#compact-project').waitFor();
     await panel.locator('#close').focus();
-    await verifyTabCycle([...tabOrder, '#compact-project']);
+    await verifyTabCycle([...tabOrder.slice(0, -1), '#compact-project', tabOrder.at(-1)]);
     await panel.locator('#compact-copy > summary').press('Enter');
     await panel.locator('#compact-project').waitFor({ state: 'hidden' });
+    await panel.locator('#code-report > summary').press('Enter');
+    await panel.locator('#report-project').waitFor();
+    await panel.locator('#close').focus();
+    await verifyTabCycle([...tabOrder, '#report-project']);
+    await panel.locator('#code-report > summary').press('Enter');
+    await panel.locator('#report-project').waitFor({ state: 'hidden' });
     assert.equal(await panel.locator('#inventory li').count(), 0);
     await panel.locator('#close').click();
     await page.locator('#entryroot-plugin-manager-surface iframe').waitFor({ state: 'hidden' });

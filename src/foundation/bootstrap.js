@@ -478,6 +478,7 @@ async function editorToolViews(target, tools) {
             sourceDigest: tool.sourceDigest,
             editor: tool.editor,
             facts: filterFacts(editorFacts(tool.editor), facts),
+            ...(tool.dropdowns ? { dropdowns: tool.dropdowns } : {}),
             ...(await editorProfile(tool)),
         })),
     );
@@ -491,6 +492,7 @@ async function surfaceStateFromRecords(lite = false) {
     const admissions = [];
     const contributions = [];
     const tools = [];
+    const settingMenus = [];
     for (const record of sources) {
         try {
             const admitted = await admitApprovedRecord(record);
@@ -509,6 +511,15 @@ async function surfaceStateFromRecords(lite = false) {
                     contributions.push(
                         ...nativeContributions(admitted, data, record.presentation || data.presentation),
                     );
+                if (!lite && data?.dropdowns) {
+                    const rules = data.dropdowns.filter((row) => row.target.setting);
+                    if (rules.length)
+                        settingMenus.push({
+                            packageId: data.package.id,
+                            digest: admitted.sourceDigest,
+                            rules,
+                        });
+                }
                 if (!lite && data?.editor)
                     tools.push({
                         name: admitted.document.package.name,
@@ -520,6 +531,16 @@ async function surfaceStateFromRecords(lite = false) {
                     });
             }
         } catch {}
+    }
+    if (settingMenus.length) {
+        const menus = globalThis[Symbol.for('entryroot.dropdown-options/1')].ordered(settingMenus);
+        for (const tool of tools) {
+            const id = tool.coordinate.split('@')[0];
+            const sources = menus.filter((s) =>
+                s.rules.some((r) => r.target.plugin === id || r.target.plugin === '*'),
+            );
+            if (sources.length) tool.dropdowns = sources;
+        }
     }
     const candidates = collectSurfaceCandidates(admissions, registry);
     const selections = await listSurfaceSelectionRecords();
@@ -962,8 +983,8 @@ async function presentCurrentLibrary(target, exactDocumentId, onStarted) {
                         names: editorFacts({ tabPrefix: editor.tabPrefix }),
                     });
             }
-            if (!data.functions.length) continue;
-            if (!cloneBoundaryRequested && !archiveSources.has(source)) {
+            if (!data.functions.length && !data.dropdowns?.length) continue;
+            if (data.functions.length && !cloneBoundaryRequested && !archiveSources.has(source)) {
                 cloneBoundaryRequested = true;
                 try {
                     await invokeMain(target, { kind: 'PREPARE_CLONE_BOUNDARY' }, exactDocumentId);
@@ -1028,13 +1049,18 @@ async function presentCurrentLibrary(target, exactDocumentId, onStarted) {
             .catch(() => {});
     }
     const choices = byCoordinate.size > 1 ? await listSurfaceSelectionRecords() : [];
-    const { packages, archives: approvedArchives } = buildBlockPresentation(
-        byCoordinate,
-        providerRegistry,
-        choices,
-    );
+    const {
+        packages,
+        archives: approvedArchives,
+        dropdowns,
+    } = buildBlockPresentation(byCoordinate, providerRegistry, choices);
 
-    const presentRequest = { kind: 'PRESENT', packages, archives: approvedArchives };
+    const presentRequest = {
+        kind: 'PRESENT',
+        packages,
+        archives: approvedArchives,
+        ...(dropdowns ? { dropdowns } : {}),
+    };
     const payload = JSON.stringify(presentRequest);
     const cacheKey = await sha256Hex(new TextEncoder().encode(payload));
     let result;
@@ -1883,6 +1909,23 @@ async function startEditor(sender) {
     return mode;
 }
 
+const PANEL_AWAKE_MS = 20000;
+const openPanelPorts = new Set();
+let panelAwakeTimer = null;
+
+function keepAwakeWhileOpen(port) {
+    openPanelPorts.add(port);
+    panelAwakeTimer ??= setInterval(() => {
+        void chrome.runtime.getPlatformInfo().catch(() => {});
+    }, PANEL_AWAKE_MS);
+    port.onDisconnect.addListener(() => {
+        openPanelPorts.delete(port);
+        if (openPanelPorts.size) return;
+        clearInterval(panelAwakeTimer);
+        panelAwakeTimer = null;
+    });
+}
+
 chrome.runtime.onConnect.addListener((port) => {
     if (port.name === 'entryroot.block-authoring') {
         const sender = port.sender || {};
@@ -2167,6 +2210,7 @@ chrome.runtime.onConnect.addListener((port) => {
         port.disconnect();
         return;
     }
+    keepAwakeWhileOpen(port);
     let chain = Promise.resolve();
     port.onMessage.addListener((message) => {
         chain = chain.then(async () => {

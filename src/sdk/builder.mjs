@@ -60,7 +60,7 @@ function definePackageForCatalog(specification, catalog) {
         'projectService',
         'functions',
         ...(catalog.formatVersion === '7'
-            ? ['provides', 'uses', 'nativeAdapters', 'valueChoices', 'presentation', 'editor']
+            ? ['provides', 'uses', 'nativeAdapters', 'valueChoices', 'presentation', 'editor', 'dropdowns']
             : []),
     ];
     if (
@@ -98,6 +98,7 @@ function definePackageForCatalog(specification, catalog) {
             ...(Object.hasOwn(specification, 'valueChoices')
                 ? { valueChoices: specification.valueChoices }
                 : {}),
+            ...(Object.hasOwn(specification, 'dropdowns') ? { dropdowns: specification.dropdowns } : {}),
             ...(Object.hasOwn(specification, 'presentation')
                 ? { presentation: specification.presentation }
                 : {}),
@@ -109,6 +110,11 @@ function definePackageForCatalog(specification, catalog) {
 
 export function definePackage(specification) {
     return definePackageForCatalog(specification, CATALOG);
+}
+
+export function defineDropdownPackage(metadata, dropdowns) {
+    if (metadata?.categories !== undefined) fail('SDK_DROPDOWN_METADATA_INVALID');
+    return definePackage({ package: { ...metadata, categories: [] }, functions: [], dropdowns });
 }
 
 export function defineEditorPackage(metadata, editor) {

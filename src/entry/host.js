@@ -5,6 +5,10 @@ const STYLE_ID = 'entryroot-plugin-manager-host-style';
 const SURFACE_ID = 'entryroot-plugin-manager-surface';
 const ERROR_ID = 'entryroot-plugin-manager-error';
 const MANAGER_TIMEOUT_MS = 10000;
+
+const MANAGER_REOPEN_GAP_MS = 30000;
+const MANAGER_OPEN_FAILED = 'EntryRoot를 열 수 없습니다. 작업을 저장한 뒤 편집기를 새로 고쳐 주세요.';
+const MANAGER_LOST = 'EntryRoot 연결이 자꾸 끊어집니다. 잠시 뒤 창을 다시 열어 주세요.';
 const ENTRY_FILE_INPUT = '#common_srch input[type="file"][accept=".ent"]';
 const ENTRY_BLOCK_CATEGORY_ANCHOR = '#entryCategorystart';
 const PRESENTATION_SETTLE_MS = 400;
@@ -36,6 +40,7 @@ let priorFocus = null;
 let priorBodyInert = null;
 let openingSurface = null;
 let managerOpening = false;
+let managerReopenedAt = -Infinity;
 let errorReturnFocus = null;
 let errorBodyInert = null;
 let contextInvalid = false;
@@ -240,7 +245,14 @@ function connect() {
         }
         pending = new Map();
         closeSurface(new Error('FOUNDATION_CONNECTION_LOST'));
-        if (interrupted) showHostError(returnFocus);
+        if (!interrupted) return;
+        const now = Date.now();
+        if (now - managerReopenedAt < MANAGER_REOPEN_GAP_MS) {
+            showHostError(returnFocus, MANAGER_LOST);
+            return;
+        }
+        managerReopenedAt = now;
+        void openManager(returnFocus);
     });
     return connection;
 }
@@ -433,7 +445,7 @@ function closeHostError() {
     errorReturnFocus = null;
 }
 
-function showHostError(returnFocus) {
+function showHostError(returnFocus, text = MANAGER_OPEN_FAILED) {
     closeHostError();
     errorReturnFocus = returnFocus?.isConnected ? returnFocus : document.activeElement;
     const curtain = document.createElement('div');
@@ -448,7 +460,7 @@ function showHostError(returnFocus) {
     title.textContent = 'EntryRoot 플러그인';
     const message = document.createElement('p');
     message.id = `${ERROR_ID}-message`;
-    message.textContent = 'EntryRoot를 열 수 없습니다. 작업을 저장한 뒤 편집기를 새로 고쳐 주세요.';
+    message.textContent = text;
     const confirm = document.createElement('button');
     confirm.type = 'button';
     confirm.textContent = '확인';
@@ -619,8 +631,12 @@ async function activate(event) {
         showHostError(button);
         return;
     }
+    await openManager(button);
+}
+
+async function openManager(button) {
     managerOpening = true;
-    syncManagerButton(button);
+    syncManagerButton(document.getElementById(BUTTON_ID));
     let progressTimer = setTimeout(() => {
         progressTimer = null;
         window.dispatchEvent(new Event(MANAGER_PROGRESS_SHOW));

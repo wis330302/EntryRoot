@@ -13,27 +13,19 @@ export function isNativeChoiceTarget(type) {
 
 export function nativeContributions(admitted, document, display) {
     const pkg = document.package;
-    const choices = new Map((display?.flowChoices || []).map((item) => [item.nativeBlock, item]));
-    for (const adapter of document.nativeAdapters || []) {
-        if (adapter.nativeType && !choices.has(adapter.nativeType)) choices.set(adapter.nativeType, adapter);
-    }
+    const menus = new Set((display?.flowChoices || []).map((item) => item.nativeBlock));
     const result = [];
-    const add = (key, label, value) =>
+    const add = (key, label) =>
         result.push({
             slot: prefix + key,
             coordinate: pkg.id + '@' + pkg.version,
             sourceDigest: admitted.sourceDigest,
             contributionId: key,
             label: (label || pkg.name) + ' · ' + pkg.id + ' ' + pkg.version,
-            ...(value ? { value } : {}),
         });
-    for (const [key, item] of choices) {
-        if (!item.existingOnly) add(key, item.options?.[1]?.labels?.ko);
-    }
-    for (const item of document.valueChoices || []) {
-        for (const value of item.options) {
-            add(item.nativeBlock + '.' + value.base, value.labels.ko, value.value);
-        }
+
+    for (const adapter of document.nativeAdapters || []) {
+        if (adapter.nativeType && !menus.has(adapter.nativeType)) add(adapter.nativeType);
     }
     for (const item of document.uses || []) result.push({ requires: item.capability });
     for (const item of document.provides || []) add('provider.' + item.capability, pkg.name);
@@ -52,7 +44,6 @@ export function sameNativeOption(a, b) {
 export function nativeOptionSlots(contributions, selections) {
     const selected = new Map(selections.map((row) => [row.slot, row]));
     const groups = new Map();
-    const values = new Map();
     const required = new Set(contributions.map((item) => item.requires).filter(Boolean));
     for (const choice of contributions) {
         if (choice.requires) continue;
@@ -63,29 +54,6 @@ export function nativeOptionSlots(contributions, selections) {
             continue;
         if (!groups.has(choice.slot)) groups.set(choice.slot, new Map());
         groups.get(choice.slot).set(choice.coordinate, choice);
-        if (choice.value) {
-            if (!values.has(choice.value)) values.set(choice.value, []);
-            values.get(choice.value).push(choice);
-        }
-    }
-    for (const [value, choices] of values) {
-        if (new Set(choices.map((choice) => choice.slot)).size < 2) continue;
-        const key = 'value.' + value;
-        const slot = prefix + key;
-        groups.set(
-            slot,
-            new Map(
-                choices.map((choice) => [
-                    choice.coordinate,
-                    {
-                        ...choice,
-                        slot,
-                        contributionId: key,
-                        label: choice.contributionId + ' · ' + choice.label,
-                    },
-                ]),
-            ),
-        );
     }
     const slots = [];
     for (const [slot, group] of groups) {
@@ -129,32 +97,9 @@ export function resolveNativeOptions(packages, contributions, selections) {
                 .map((slot) => slot.choices[0].contributionId),
         );
         if (!skipped.size) continue;
-
-        const disabled = item.flowChoices.filter(
-            (choice) =>
-                choice.kind === 'adapter' &&
-                skipped.has(choice.nativeBlock) &&
-                item.plan.nativeAdapters.some(
-                    (adapter) => adapter.nativeSemantic && adapter.sourceFunction === choice.function,
-                ),
-        );
-        if (disabled.length) item.inactiveNativeTypes = disabled.map((choice) => choice.nativeBlock);
-        item.flowChoices = item.flowChoices.filter((choice) => !skipped.has(choice.nativeBlock));
-        const { valueChoices, ...plan } = item.plan;
-        const values = valueChoices
-            ?.map((row) => ({
-                ...row,
-                options: row.options.filter(
-                    (option) =>
-                        !skipped.has(row.nativeBlock + '.' + option.base) &&
-                        !skipped.has('value.' + option.value),
-                ),
-            }))
-            .filter((row) => row.options.length);
         item.plan = {
-            ...plan,
-            nativeAdapters: plan.nativeAdapters.filter((adapter) => !skipped.has(adapter.nativeType)),
-            ...(values?.length ? { valueChoices: values } : {}),
+            ...item.plan,
+            nativeAdapters: item.plan.nativeAdapters.filter((adapter) => !skipped.has(adapter.nativeType)),
         };
     }
     return providers;

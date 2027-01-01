@@ -209,6 +209,13 @@ async function writeCopy(parts) {
     return compressed;
 }
 
+export async function readProjectForReview(file) {
+    const files = entries(await decompress(file), 48 * MiB);
+    const project = JSON.parse(decode.decode(files.get(projectPath).data));
+    check(Array.isArray(project?.objects));
+    return project;
+}
+
 export async function compactProjectFile(file, compact) {
     const files = entries(await decompress(file), 48 * MiB);
     const input = files.get(projectPath).data;

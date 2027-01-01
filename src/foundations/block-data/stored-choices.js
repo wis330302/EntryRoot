@@ -277,6 +277,7 @@ globalThis[Symbol.for('entryroot.stored-choices/1')] = {
     'values': [
         {
             'ownerKey': 'dee32224765da18400d3c6485241f36d400147977ffd591374406504c63a8be0',
+            'packageId': 'org.entryroot.official-camera',
             'nativeBlock': 'coordinate_object',
             'value': 'entryroot_world_x',
             'label': '월드 x 좌푯값',
@@ -288,6 +289,7 @@ globalThis[Symbol.for('entryroot.stored-choices/1')] = {
         },
         {
             'ownerKey': 'dee32224765da18400d3c6485241f36d400147977ffd591374406504c63a8be0',
+            'packageId': 'org.entryroot.official-camera',
             'nativeBlock': 'coordinate_object',
             'value': 'entryroot_world_y',
             'label': '월드 y 좌푯값',

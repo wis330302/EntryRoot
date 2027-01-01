@@ -1,5 +1,7 @@
 'use strict';
 
+import './dropdown-spec.js';
+
 const summary = ['objects', 'scenes', 'functions', 'variables', 'lists', 'messages'];
 const position = ['x', 'y', 'rotation', 'direction', 'size'];
 export const propertyLabels = Object.freeze({
@@ -331,6 +333,13 @@ export function reviewFeatures(data) {
                 '매번 확인 후 선택 오브젝트의 ' + propertyLabels[action.target] + ' 변경 · ' + action.label,
             );
         }
+    }
+    if (data.dropdowns?.length) {
+        const options = data.dropdowns.flatMap((row) => row.options);
+        const targets = new Set(data.dropdowns.map(({ target: t }) => t.plugin || t.menu || t.block));
+        items.push('드롭다운 항목 ' + options.length + '개 추가 · ' + [...targets].join(', '));
+        if (options.some((item) => item.action.call))
+            items.push('항목을 고르면 호환되는 블록을 이 플러그인의 함수로 바꿈');
     }
     if (presentation?.palette) items.push('블록 탭 순서 지정');
     const widgets =

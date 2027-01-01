@@ -24,7 +24,7 @@ function button(label, onClick) {
     return node;
 }
 
-function control(field, value) {
+function control(field, value, tool) {
     const input = element(field.kind === 'choice' ? 'select' : 'input');
     if (field.kind === 'toggle') {
         input.type = 'checkbox';
@@ -32,6 +32,24 @@ function control(field, value) {
     } else {
         if (field.kind === 'choice') {
             for (const choice of field.choices) input.append(new Option(choice, choice));
+            if (tool.dropdowns?.length) {
+                const slot = { plugin: tool.coordinate.split('@')[0], setting: field.id };
+                const pairs = field.choices.map((choice) => [choice, choice]);
+                const menu = globalThis[Symbol.for('entryroot.dropdown-options/1')];
+                const update = () => {
+                    const selected = input.value;
+                    for (const o of [...input.options].slice(pairs.length)) o.remove();
+                    input.value = selected;
+                    for (const row of menu.options(tool.dropdowns, slot, pairs, selected)) {
+                        input.append(new Option(row.label + ' → ' + row.pair[0], row.pair[1]));
+                    }
+                };
+                input.value = value;
+                update();
+                input.addEventListener('pointerdown', update);
+                input.addEventListener('focus', update);
+                input.addEventListener('change', update);
+            }
         } else if (field.kind === 'text') {
             input.type = 'text';
             input.autocomplete = 'off';
@@ -111,7 +129,7 @@ function toolPanel(tool, { save, refresh, run }, previous) {
         const controls = element('div');
         controls.className = 'tool-fields';
         for (const field of fields) {
-            const input = control(field, tool.values[field.id]);
+            const input = control(field, tool.values[field.id], tool);
             const row = element('label');
             const range = field.kind === 'number' ? ' (' + field.min + ' ~ ' + field.max + ')' : '';
             row.append(element('span', field.label + range), input);

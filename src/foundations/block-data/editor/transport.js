@@ -2,6 +2,8 @@
 
 globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
     let active = false;
+    let menusActive = false;
+    const dropdownHost = { installed: new Map(), issued: new WeakMap(), controller: null };
     let owner = null;
     let edit = null;
     let update = null;
@@ -42,16 +44,18 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
                 editor.projectExistingPluginFunctionViews(globalThis.Entry.container.getAllObjects?.() || []);
             return true;
         };
-        const watchStoredModels = () => {
-            if (!active) artifactCompilerOwner?.setAfterProjectLoad?.(presentStoredModels);
-            return presentStoredModels();
-        };
-        if (request?.kind === 'PREPARE_EMPTY_PRESENTATION' && exactKeys(request, ['kind'])) {
+
+        const prepareEmpty = async () => {
             if (!active && (await artifactCompilerOwner?.reconcileMaterialized?.()) === null) {
                 return { status: 'NOT_READY', code: 'ENTRY_CONTRACT_MISMATCH' };
             }
-            if (!watchStoredModels()) return { status: 'NOT_READY', code: 'PRESENT_MODEL_BOUNDARY_MISMATCH' };
-            return { status: 'READY', active };
+            if (!active) artifactCompilerOwner?.setAfterProjectLoad?.(presentStoredModels);
+            if (!presentStoredModels())
+                return { status: 'NOT_READY', code: 'PRESENT_MODEL_BOUNDARY_MISMATCH' };
+            return { status: 'READY', active: active || menusActive };
+        };
+        if (request?.kind === 'PREPARE_EMPTY_PRESENTATION' && exactKeys(request, ['kind'])) {
+            return prepareEmpty();
         }
         for (let round = 0; round < 5 && artifactCompilerOwner?.finishBoardRedraw?.() === true; round += 1) {
             await new Promise((resolve) => setTimeout(resolve, 0));
@@ -67,7 +71,11 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
             } catch {
                 return invalid;
             }
-            if (!exactKeys(decoded, ['kind', 'packages', 'archives']) || decoded.kind !== 'PRESENT') {
+            if (
+                (!exactKeys(decoded, ['kind', 'packages', 'archives']) &&
+                    !exactKeys(decoded, ['kind', 'packages', 'archives', 'dropdowns'])) ||
+                decoded.kind !== 'PRESENT'
+            ) {
                 return invalid;
             }
             request = { ...decoded, cacheKey: request.cacheKey };
@@ -82,7 +90,13 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
                     : request?.kind === 'EDITOR_TOOL_APPLY'
                       ? ['kind', 'token', 'value']
                       : request?.kind === 'PRESENT'
-                        ? ['kind', 'packages', 'archives', 'cacheKey']
+                        ? [
+                              'kind',
+                              'packages',
+                              'archives',
+                              'cacheKey',
+                              ...(Object.hasOwn(request, 'dropdowns') ? ['dropdowns'] : []),
+                          ]
                         : request?.kind === 'PRESENT_CACHED'
                           ? ['kind', 'cacheKey']
                           : ['kind'];
@@ -105,17 +119,27 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
             const cached = presentationRequestCache().get(request.cacheKey);
             if (!cached) return { status: 'CACHE_MISS', code: 'PRESENT_REQUEST_NOT_CACHED' };
 
-            request = {
-                kind: 'PRESENT',
-                packages: cached.packages,
-                archives: cached.archives,
-                cacheKey: request.cacheKey,
-            };
+            request = { kind: 'PRESENT', ...cached, cacheKey: request.cacheKey };
         }
         if (request.kind === 'PRESENT') {
+            const sources = request.dropdowns;
+            const spec = globalThis[Symbol.for('entryroot.dropdown-options/1')];
+            if (
+                sources !== undefined &&
+                (!Array.isArray(sources) ||
+                    !spec ||
+                    !sources.every(spec.sourceValid) ||
+                    new Set(sources.map((s) => s.digest)).size !== sources.length)
+            ) {
+                return { status: 'NOT_READY', code: 'PRESENTATION_DROPDOWN_INVALID' };
+            }
             const cache = presentationRequestCache();
             cache.delete(request.cacheKey);
-            cache.set(request.cacheKey, { packages: request.packages, archives: request.archives });
+            cache.set(request.cacheKey, {
+                packages: request.packages,
+                archives: request.archives,
+                ...(sources ? { dropdowns: sources } : {}),
+            });
             while (cache.size > 2) cache.delete(cache.keys().next().value);
         }
         if (request.kind === 'SNAPSHOT') return snapshot();
@@ -205,6 +229,16 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
             };
         }
         if (request.kind === 'PRESENT') {
+            const applyMenus = (editor) => {
+                const sources = request.dropdowns || [];
+                const targets = editor.pluginMenu?.()?.__entryRootFlowChoiceTargets;
+                const grouped = targets && new Set(targets.values()).size < targets.size;
+                if (!menusActive && !sources.length && !grouped) return true;
+                if (!editor.configureDropdowns?.(sources, grouped, dropdownHost)) return false;
+                menusActive = Boolean(sources.length || grouped);
+                return true;
+            };
+
             if (
                 !active &&
                 Array.isArray(request.packages) &&
@@ -212,9 +246,12 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
                 Array.isArray(request.archives) &&
                 !request.archives.length
             ) {
-                return watchStoredModels()
-                    ? { status: 'SUCCESS', categories: [] }
-                    : { status: 'NOT_READY', code: 'PRESENT_MODEL_BOUNDARY_MISMATCH' };
+                const ready = await prepareEmpty();
+                if (ready.status !== 'READY') return ready;
+                if ((menusActive || request.dropdowns?.length) && !applyMenus(bind(request, enqueue))) {
+                    return { status: 'NOT_READY', code: 'PRESENTATION_DROPDOWN_UNAVAILABLE' };
+                }
+                return { status: 'SUCCESS', categories: [] };
             }
             active = true;
             const token = owner?.key === request.cacheKey ? owner : { key: request.cacheKey };
@@ -222,6 +259,8 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].seal?.((open) => {
             const editor = bind(request, schedule);
             const result = await editor.presentCategories(request.packages, request.archives);
             if (result.status === 'SUCCESS') {
+                if (!applyMenus(editor))
+                    return { status: 'NOT_READY', code: 'PRESENTATION_DROPDOWN_UNAVAILABLE' };
                 owner = token;
                 token.upgrade = async (current, approved) => {
                     const changed = await editor.reinstallOldPackages(current, approved);

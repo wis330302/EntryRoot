@@ -1,7 +1,7 @@
 // 브라우저 포트와 저장소를 모사하고 빌드한 워커에 검토 요청을 보낸다.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { checkFiles } from '../scripts/check-files.mjs';
 
 const base = new URL('../dist/', import.meta.url);
@@ -147,6 +147,7 @@ globalThis.chrome = {
         id: 'local',
         getManifest: () => manifest,
         getURL: (p) => new URL(p, root).href,
+        getPlatformInfo: async () => ({}),
         getContexts: async () => [current],
         onConnect: {
             addListener(fn) {
@@ -187,6 +188,8 @@ test('업데이트 때 이전 버전의 워커 경로를 재사용하면 빌드�
 assert.equal(manifest.background.service_worker, `foundation/worker-${manifest.version}.mjs`);
 assert.equal(read(manifest.background.service_worker).toString().trim(), "import './bootstrap.js';");
 await import(new URL(manifest.background.service_worker, base));
+const panels = [];
+after(() => panels.forEach((close) => close()));
 function connect(name, url, frameId, documentId, senderTab = tab) {
     const origin = new URL(url).origin;
     let receive,
@@ -195,7 +198,7 @@ function connect(name, url, frameId, documentId, senderTab = tab) {
     bind({
         name,
         sender: { id: 'local', tab: senderTab, url, origin, frameId, documentId },
-        onDisconnect: noop,
+        onDisconnect: { addListener: (fn) => panels.push(fn) },
         disconnect() {
             invalid = true;
         },

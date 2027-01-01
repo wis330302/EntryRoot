@@ -1064,6 +1064,14 @@
         if (site.concurrent) io.blockPrefix = 'ertri' + edgeId(site) + '_';
         return { start, end, states, io, prime };
     };
+    function groupedChoices(configurations) {
+        const natives = new Map();
+        for (const c of configurations.filter(handles)) {
+            if (!natives.has(c.nativeBlock)) natives.set(c.nativeBlock, []);
+            natives.get(c.nativeBlock).push(c);
+        }
+        return natives;
+    }
 
     function openBoard(project, configurations, stableHex, contextIdentity, tag = '') {
         const sites = new Map(),
@@ -1071,7 +1079,7 @@
             fields = new Set();
 
         sites.historical = project.variables.some((v) => /^ersfc[0-9a-f]{20}counter$/.test(v.id));
-        const natives = new Map(configurations.filter(handles).map((c) => [c.nativeBlock, c]));
+        const natives = groupedChoices(configurations);
         if (!natives.size) return { sites, helpers, fields };
         let signals;
         const unpack = (body) => {
@@ -1105,8 +1113,8 @@
                 if (mark && mark[7].endsWith(tag)) {
                     const [, index, kind, barrier, axes, reset, row, token, version] = mark;
                     const conditional = kind === 'u' || kind === 'w';
-                    const conf = natives.get(conditional ? 'repeat_while_true' : node.type);
-                    if (!conf || !Array.isArray(node.params)) throw new Error('ENTRY_FLOW_CLOCK_TYPE');
+                    const candidates = natives.get(conditional ? 'repeat_while_true' : node.type);
+                    if (!candidates || !Array.isArray(node.params)) throw new Error('ENTRY_FLOW_CLOCK_TYPE');
                     const site = {
                         tag,
                         index: Number(index),
@@ -1127,6 +1135,13 @@
                     ) {
                         throw new Error('ENTRY_FLOW_CLOCK_ROW');
                     }
+                    const matches = candidates.filter(
+                        (candidate) =>
+                            body[0].type ===
+                            'func_' + clockParts(candidate, site, contextIdentity).start.functionId,
+                    );
+                    if (matches.length !== 1) throw new Error('ENTRY_FLOW_CLOCK_SHAPE');
+                    const conf = matches[0];
                     const { start, end, states, prime } = clockParts(conf, site, contextIdentity);
                     const suffix = edgeId(site),
                         tail = hasTail(site, node.type);
@@ -2640,14 +2655,50 @@
         (board.controlMotion ||= new Set()).add(call.id);
         return restore(body);
     }
-    function recoverScope(node, nativeChoices, owner, tag) {
+    function recoveryChoices(configurations, lookup) {
+        const groups = groupedChoices(configurations);
+        const shared = new Map();
+
+        return (type, nodes, omit, remaining) => {
+            const choices = groups.get(type);
+            if (!choices || choices.length < 2) return choices?.[0];
+            const found = new Set();
+            const visit = (node) => {
+                if (!node || typeof node !== 'object' || node === omit || found.size > 1) return;
+                if (Array.isArray(node)) return node.forEach(visit);
+                if (node.type === 'get_variable' || node.type === 'value_of_index_from_list') {
+                    for (const c of choices) {
+                        const address = lookup.moved?.(c.scaleEntryId)
+                            ? lookup.locate(c.scaleEntryId, c.scaleIndex)
+                            : null;
+                        if (
+                            (address?.kind ?? c.scaleKind) === 'list'
+                                ? node.type === 'value_of_index_from_list' &&
+                                  slot(node, 'LIST') === (address?.id ?? c.scaleEntryId) &&
+                                  literal(slot(node, 'INDEX')) === (address?.index ?? c.scaleIndex)
+                                : node.type === 'get_variable' && slot(node, 'VARIABLE') === c.scaleEntryId
+                        ) {
+                            found.add(c);
+                        }
+                    }
+                }
+                visit(node.params);
+                visit(node.statements);
+            };
+            visit(nodes);
+            if (remaining && !found.size) return shared.get(remaining);
+            if (found.size !== 1) return null;
+            const [choice] = found;
+            if (remaining) shared.set(remaining, choice);
+            return choice;
+        };
+    }
+    function recoverScope(node, choose, owner, tag) {
         const mark = slot(node, 'BOOL');
         const match = mark?.type === 'True' && /^ertr3([biuw])([tfx])([01])([a-f0-9]{48})$/.exec(mark.id);
         if (!match || !match[4].endsWith(tag) || !owner || !Array.isArray(owner.localVariables)) return null;
         const [, kind, flag, existed, token] = match;
         const type = kind === 'b' ? 'repeat_basic' : kind === 'i' ? 'repeat_inf' : 'repeat_while_true';
-        const config = nativeChoices.get(type);
-        if (!handles(config)) return null;
         const def = globalThis.Entry.block[type];
         const params = [...def.def.params];
         while (params.length < def.params.length) params.push(null);
@@ -2659,6 +2710,8 @@
         const statements = step?.find((x) => x.type === 'repeat_inf')?.statements?.[0] || step;
         const wrapper = statements?.find((x) => x.id === 'ertrbody' + token);
         if (wrapper?.type !== '_if' || !wrapper.statements?.[0]) return null;
+        const config = choose(type, frame, wrapper);
+        if (!config) return null;
         let body = wrapper.statements[0];
         if (kind === 'b') {
             const input = sequence.find(
@@ -2681,9 +2734,9 @@
         else owner.useLocalVariables = flag === 't';
         return { body, fields: [], config, params, locals };
     }
-    function recover(node, configuration, nativeChoices, owner, tag = '') {
-        if (node.type === '_if' && owner) return recoverScope(node, nativeChoices, owner, tag);
-        if (node.type !== 'repeat_inf' || !handles(configuration)) return null;
+    function recover(node, choose, owner, tag = '') {
+        if (node.type === '_if' && owner) return recoverScope(node, choose, owner, tag);
+        if (node.type !== 'repeat_inf') return null;
         const actions = node.statements?.[0];
         const probe =
             actions?.find((b) => b.type === 'repeat_basic' && /^ertr5[0-9a-f]{48}$/.test(b.id)) ||
@@ -2697,8 +2750,8 @@
         if (probe) {
             if (!probe.id.endsWith(tag)) return null;
             const finite = actions.at(-1)?.type === '_if';
-            const config = finite ? nativeChoices.get('repeat_basic') : configuration;
-            if (!handles(config)) return null;
+            const config = choose(finite ? 'repeat_basic' : 'repeat_inf', actions, probe.statements);
+            if (!config) return null;
             const params = finite ? [...globalThis.Entry.block.repeat_basic.def.params] : [...node.params];
             if (finite) {
                 params[0] = slot(slot(actions.at(-1), 'BOOL'), 'RIGHTHAND');
@@ -2780,7 +2833,10 @@
             .filter((a) => a.type === 'set_variable')
             .map((a) => slot(a, 'VARIABLE'));
         if (fields.some((id) => !/^ersfc[0-9a-f]{20}(?:credit|remaining)$/.test(id))) return null;
-        return { body: body.slice(0, -1), fields };
+        const count = slot(inner, 'VALUE');
+        const remaining = count?.type === 'get_variable' && slot(count, 'VARIABLE');
+        const config = choose('repeat_inf', actions, body, remaining);
+        return config ? { body: body.slice(0, -1), fields, config } : null;
     }
     let runtime;
 
@@ -3148,6 +3204,7 @@
             create,
             stripSignals,
             storedChoice,
+            recoveryChoices,
             analysis: Object.freeze({
                 cloneLifetime,
                 slot,

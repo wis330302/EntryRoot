@@ -661,13 +661,36 @@
         script.values = values;
     };
     const FRAME_SAVED_MARK = /erf[0-9][mx]"/;
-
+    const frameGroups = (configurations) => {
+        const groups = new Map();
+        for (const item of configurations)
+            if (item.kind === 'frame') {
+                if (!groups.has(item.nativeBlock)) groups.set(item.nativeBlock, []);
+                groups.get(item.nativeBlock).push(item);
+            }
+        return groups;
+    };
+    const framePrefix = (id, item) => id + 'erv' + item.ownerKey.slice(0, 24);
+    function matchFrame(node, candidates, objectId, lookup) {
+        if (!candidates || !node.id || typeof node.id !== 'string' || !Array.isArray(node.params))
+            return null;
+        let found;
+        for (const item of candidates) {
+            if (node.params.length !== item.modeIndex) continue;
+            const mark = String(node.params[item.inputs[0].index]?.id || '');
+            const prefix = mark.startsWith(node.id + 'erf0') ? node.id : framePrefix(node.id, item);
+            if (!mark.startsWith(prefix + 'erf0')) continue;
+            const inputs = item.inputs.map((input, order) =>
+                frameUnwrap(node.params[input.index], prefix, order, input, objectId, lookup),
+            );
+            if (inputs.some((value) => value === undefined)) continue;
+            if (found) return null;
+            found = { item, inputs, prefix };
+        }
+        return found;
+    }
     const liveFrameRestorable = (Entry) => {
-        const frames = new Map(
-            [...activeChoices.values()]
-                .filter((item) => item.kind === 'frame')
-                .map((item) => [item.nativeBlock, item]),
-        );
+        const frames = frameGroups(activeChoices.values());
         if (!frames.size) return false;
         const lookup = frameRuntimeLookup();
         const codes = [
@@ -682,26 +705,17 @@
         ];
         for (const [code, objectId] of codes) {
             for (const block of code?.getBlockList?.(false) || []) {
-                const configuration = frames.get(block?.type);
-                if (!configuration || typeof block.id !== 'string') continue;
-                const first = block.params?.[configuration.inputs[0].index];
-                if (!String(first?.id || '').startsWith(block.id + 'erf0')) continue;
-                try {
-                    const model = clone(block.toJSON());
-                    if (
-                        configuration.inputs.every(
-                            (input, order) =>
-                                frameUnwrap(
-                                    model.params?.[input.index],
-                                    block.id,
-                                    order,
-                                    input,
-                                    objectId,
-                                    lookup,
-                                ) !== undefined,
-                        )
+                const candidates = frames.get(block?.type);
+                if (
+                    !candidates ||
+                    typeof block.id !== 'string' ||
+                    !candidates.some((item) =>
+                        String(block.params?.[item.inputs[0].index]?.id || '').startsWith(block.id + 'er'),
                     )
-                        return true;
+                )
+                    continue;
+                try {
+                    if (matchFrame(clone(block.toJSON()), candidates, objectId, lookup)) return true;
                 } catch {}
             }
         }
@@ -1172,17 +1186,14 @@
         const match = LEGACY_FLOW_TYPE.exec(type);
         if (!match || choices.has(type) || globalThis.Entry?.block?.[type] || !Array.isArray(node.params))
             return null;
-        for (const configuration of choices.values()) {
-            if (configuration.nativeBlock !== match[1]) continue;
-            if (configuration.kind === 'adapter' || node.params.length !== configuration.modeIndex + 1)
-                return null;
-            const mode = node.params[configuration.modeIndex];
-            return mode === 'default' ||
-                mode === (configuration.kind === 'frame' ? configuration.selected : 'scaled')
-                ? configuration
-                : null;
-        }
-        return null;
+        const candidates = [...choices.values()].filter(
+            (c) =>
+                c.nativeBlock === match[1] &&
+                c.kind !== 'adapter' &&
+                node.params.length === c.modeIndex + 1 &&
+                ['default', c.kind === 'frame' ? c.selected : 'scaled'].includes(node.params[c.modeIndex]),
+        );
+        return candidates.length === 1 ? candidates[0] : null;
     };
 
     // 저장된 흐름 블록의 형식을 식별한 뒤 현재 형식으로 옮긴다.
@@ -1727,10 +1738,13 @@
                     node.params = (node.params || [])
                         .slice(0, modeIndex)
                         .map((value) => (value && typeof value === 'object' ? rewriteNode(value) : value));
+                    const prefix =
+                        scope?.framePrefixes?.get(id) ||
+                        (configuration.competing ? framePrefix(id, configuration) : id);
                     configuration.inputs.forEach((input, order) => {
                         node.params[input.index] = frameInput(
                             node.params[input.index],
-                            id,
+                            prefix,
                             order,
                             input,
                             frameObjectId,
@@ -2396,7 +2410,13 @@
                     model.localVariables[0]?.id === functionId + '_duration' &&
                     model.localVariables[1]?.id === functionId + '_elapsed'
                 ) {
-                    const candidates = configurations.filter((c) => c.nativeBlock === 'wait_second');
+                    const waits = configurations.filter((c) => c.nativeBlock === 'wait_second' && !c.kind);
+                    const candidates =
+                        waits.length <= 1
+                            ? waits
+                            : waits.filter((c) =>
+                                  JSON.stringify(content).includes(JSON.stringify(c.scaleEntryId)),
+                              );
                     if (candidates.length === 1)
                         helperIds.set(functionId, {
                             configuration: candidates[0],
@@ -2514,15 +2534,15 @@
             let usedPortable = board.size > 0;
             let projected = board.size;
             let projectedDefaults = 0;
-            const nativeChoices = new Map(
-                configurations.map((configuration) => [configuration.nativeBlock, configuration]),
-            );
-            const frameChoices = new Map(
-                configurations
-                    .filter((configuration) => configuration.kind === 'frame')
-                    .map((configuration) => [configuration.nativeBlock, configuration]),
-            );
+            const nativeChoices = new Map();
+            for (const configuration of configurations) {
+                if (!nativeChoices.has(configuration.nativeBlock))
+                    nativeChoices.set(configuration.nativeBlock, configuration);
+            }
+            const frameChoices = frameGroups(configurations);
+            group.framePrefixes = new Map();
             const frameLookup = frameArtifactLookup(project);
+            const repeatChoices = repeatProvider?.recoveryChoices(configurations, frameLookup);
             let frameObjectId = null;
             const numberLiteral = (node) =>
                 node?.type === 'number' && Array.isArray(node.params) ? Number(node.params[0]) : Number.NaN;
@@ -2621,8 +2641,7 @@
             let functionOwner = null;
             const rewrite = (node) => {
                 if (!node || typeof node !== 'object') return node;
-                const native = nativeChoices.get(node.type);
-                const inline = repeatProvider?.recover(node, native, nativeChoices, functionOwner, group.tag);
+                const inline = repeatProvider?.recover(node, repeatChoices, functionOwner, group.tag);
                 if (inline) {
                     current ||= !!inline.current;
                     for (const id of inline.fields) inlineResources.add(id);
@@ -2631,7 +2650,7 @@
                     usedPortable = true;
                     return generated(
                         node.id,
-                        (inline.config || native).customType,
+                        inline.config.customType,
                         [...(inline.params || node.params), 'scaled'],
                         [inline.body.map(rewrite)],
                         node,
@@ -2691,44 +2710,24 @@
                         }
                     }
                 }
-                const frameConfiguration = frameChoices.get(String(node.type || ''));
-                const frameSource = frameConfiguration
-                    ? globalThis.Entry?.block?.[frameConfiguration.nativeBlock]
-                    : null;
-                if (
-                    frameConfiguration &&
-                    typeof node.id === 'string' &&
-                    node.id &&
-                    Array.isArray(node.params) &&
-                    Array.isArray(frameSource?.params) &&
-                    node.params.length === frameSource.params.length
-                ) {
-                    const unwrapped = frameConfiguration.inputs.map((input, order) =>
-                        frameUnwrap(
-                            node.params[input.index],
-                            node.id,
-                            order,
-                            input,
-                            frameObjectId,
-                            frameLookup,
+                const match = matchFrame(node, frameChoices.get(node.type), frameObjectId, frameLookup);
+                if (match) {
+                    const { item, inputs, prefix } = match;
+                    group.framePrefixes.set(node.id, prefix);
+                    const params = node.params.slice();
+                    item.inputs.forEach((input, order) => {
+                        params[input.index] = inputs[order];
+                    });
+                    node.type = item.customType;
+                    node.params = [
+                        ...params.map((value) =>
+                            value && typeof value === 'object' ? rewrite(value) : value,
                         ),
-                    );
-                    if (unwrapped.every((value) => value !== undefined)) {
-                        const params = node.params.slice();
-                        frameConfiguration.inputs.forEach((input, order) => {
-                            params[input.index] = unwrapped[order];
-                        });
-                        node.type = frameConfiguration.customType;
-                        node.params = [
-                            ...params.map((value) =>
-                                value && typeof value === 'object' ? rewrite(value) : value,
-                            ),
-                            frameConfiguration.selected,
-                        ];
-                        node.statements = (node.statements || []).map((body) => body.map(rewrite));
-                        projected += 1;
-                        return node;
-                    }
+                        item.selected,
+                    ];
+                    node.statements = (node.statements || []).map((body) => body.map(rewrite));
+                    projected += 1;
+                    return node;
                 }
                 const defaultConfiguration = nativeChoices.get(String(node.type || ''));
 
@@ -3291,19 +3290,18 @@
             if (!ensureRegistered()) return null;
             if (!ensureRepeatDriver()) return null;
             const next = new Map();
-            const claimedNatives = new Set();
+            const frames = frameGroups(specification.choices);
             for (const item of specification.choices) {
                 if (item.kind === 'frame') {
-                    if (claimedNatives.has(item.nativeBlock)) continue;
-                    const configuration = frameConfigurationFor(item);
+                    const configuration = frameConfigurationFor(
+                        frames.get(item.nativeBlock).length > 1 ? { ...item, competing: true } : item,
+                    );
                     if (!configuration || next.has(configuration.customType) || !installSchema(configuration))
                         return null;
-                    claimedNatives.add(item.nativeBlock);
                     next.set(configuration.customType, configuration);
                     continue;
                 }
                 if (item.kind === 'adapter') {
-                    if (claimedNatives.has(item.nativeBlock)) continue;
                     const configuration = Object.freeze({
                         ...clone(item),
                         customType: `entryroot_flow_${stableHex(
@@ -3317,11 +3315,9 @@
                         !installSchema(configuration)
                     )
                         return null;
-                    claimedNatives.add(item.nativeBlock);
                     next.set(configuration.customType, configuration);
                     continue;
                 }
-                claimedNatives.add(item.nativeBlock);
                 const configuration = scaleConfigurationFor(item);
                 const { customType } = configuration;
                 if (next.has(customType)) return null;

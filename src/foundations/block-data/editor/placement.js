@@ -7,6 +7,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('placement', (b
         exactKeys,
         jsonClone,
         ADAPTER_CHOICE_TYPE_COMMAND,
+        DROPDOWN_COMMAND,
         changePresentedFunctionType,
         pluginMenu,
         ensurePluginFunctionPaletteBoundary,
@@ -291,7 +292,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('placement', (b
 
             const stack = Entry.stateManager.undoStack_;
             const first = use.historyBefore.length;
-            if (stack[first]?.message === ADAPTER_CHOICE_TYPE_COMMAND) {
+            if ([ADAPTER_CHOICE_TYPE_COMMAND, DROPDOWN_COMMAND].includes(stack[first]?.message)) {
                 stack.push(...stack.splice(first, 1));
             }
             stack.slice(first).forEach((state, index) => {

@@ -217,6 +217,97 @@ export const transformChoice = (nativeBlock, inputs, label) => ({
     options: alternatives('transformed', label),
 });
 
+export const blockDropdown = (block, param = '*') => ({
+    block,
+    param: typeof param === 'number' ? '#' + param : param,
+});
+export const menuDropdown = (menu) => ({ menu });
+export const pluginDropdown = (plugin, fn, input) => ({
+    plugin,
+    function: typeof fn === 'string' ? fn : fn.id,
+    input,
+});
+export const collectionDropdown = (plugin, collection) => ({ plugin, collection });
+export const settingDropdown = (plugin, setting) => ({ plugin, setting });
+
+export function dropdownOption(id, label, action) {
+    const rule = ['string', 'number', 'boolean'].includes(typeof action) ? { value: action } : { ...action };
+    if (typeof rule.value === 'boolean' || Number.isFinite(rule.value)) rule.value = String(rule.value);
+    for (const field of ['index', 'shift']) {
+        if (!Object.hasOwn(rule, field)) continue;
+        if (!/^-?[1-9]\d{0,5}$/.test(String(rule[field])))
+            throw new TypeError('SDK_DROPDOWN_POSITION_INVALID');
+        rule[field] = String(rule[field]);
+    }
+    if (rule.call && typeof rule.call === 'object') rule.call = rule.call.id;
+    return { id, labels: labels(label), action: rule };
+}
+export function dropdown(target, ...options) {
+    if (!options.length || new Set(options.map((option) => option.id)).size !== options.length) {
+        throw new TypeError('SDK_DROPDOWN_OPTIONS_INVALID');
+    }
+    return { target, options };
+}
+
+export function listBlockDropdowns(blocks) {
+    const result = [];
+    for (const [block, schema] of Object.entries(blocks)) {
+        if (!Array.isArray(schema?.params)) continue;
+        const keys = Object.entries(schema.paramsKeyMap || {});
+        schema.params.forEach((field, i) => {
+            if (
+                !field ||
+                !(
+                    /dropdown|keyboard|^EntryRoot(?:Object|\w+Choice)$/i.test(field.type) ||
+                    field.menuName ||
+                    ['choice', 'object', 'name', 'collision'].includes(field.entryRootInputWidget)
+                )
+            )
+                return;
+            const key = keys.find(([, index]) => index === i)?.[0];
+            result.push({
+                target: blockDropdown(block, key || i + 1),
+                ordinal: i + 1,
+                type: field.type,
+                ...(typeof field.menuName === 'string' ? { menu: menuDropdown(field.menuName) } : {}),
+            });
+        });
+    }
+    return result;
+}
+
+export function listPluginDropdowns(document) {
+    const result = [];
+    const resources = document.resources?.map((item) => item.data).filter((data) => data?.package) || [
+        document,
+    ];
+    for (const data of resources) {
+        const plugin = data.package.id;
+        const ui = data.presentation || {};
+        const add = (target, type) => result.push({ target, type });
+        for (const fn of data.functions || []) {
+            if (fn.visibility !== 'public') continue;
+            for (const input of fn.inputs) {
+                const view = ui.inputWidgets?.find((w) => w.function === fn.id && w.input === input.id);
+                const kind = view?.widget || input.widget || input.kind;
+                if (['choice', 'name', 'collision', 'object'].includes(kind)) {
+                    add(pluginDropdown(plugin, fn.id, input.id), kind);
+                }
+            }
+        }
+        for (const group of ui.functionChoices || [])
+            add(pluginDropdown(plugin, group.representative, '@choice'), 'function');
+        for (const row of ui.flowChoices || []) add(pluginDropdown(plugin, row.nativeBlock, '@mode'), 'mode');
+        for (const group of ui.nameCollections || []) add(collectionDropdown(plugin, group.id), 'collection');
+        for (const field of data.editor?.fields || []) {
+            if (field.kind === 'choice') add(settingDropdown(plugin, field.id), 'setting');
+        }
+        for (const choice of data.valueChoices || [])
+            add(blockDropdown(choice.nativeBlock, choice.param), 'value');
+    }
+    return result;
+}
+
 export function coordinateChoice(axis, value, label, offset, scale) {
     if (
         !['x', 'y'].includes(axis) ||
@@ -235,7 +326,7 @@ export function coordinateChoice(axis, value, label, offset, scale) {
     };
 }
 export function coordinateChoices(...options) {
-    if (!options.length || new Set(options.map((item) => item.base)).size !== options.length) {
+    if (!options.length || new Set(options.map((item) => item.value)).size !== options.length) {
         throw new TypeError('SDK_COORDINATE_AXIS_INVALID');
     }
     return [{ nativeBlock: 'coordinate_object', param: 'COORDINATE', options }];

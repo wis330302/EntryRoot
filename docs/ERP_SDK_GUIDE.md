@@ -24,9 +24,11 @@
 | `counter.erp` | 시작·일시정지 블록으로 작품 서비스의 반복 횟수 세기 |
 | `ruler.erp` | 공통·개별 보정값, x좌표 입력 변환, 좌표 읽기 선택지, 다른 패키지에 공통값 제공 |
 | `reading.erp` | 눈금자가 공개한 보정값을 더하고, 눈금자가 없으면 0을 더하기 |
+| `shortcuts.erp` | 블록 없이 순정·플러그인 드롭다운에 다음 모양, 체크포인트, 설정 바로가기 추가 |
+| `waypoints.erp` | 화면 가운데로 이동, 대각 경로, 이전 모양, 새 표지판 글자 추가 |
 | `picture.erp` | 그림의 이동량과 색, 불투명도를 적은 뒤 확장 없이 재생할 사본 만들기 |
 
-카메라와 눈금자처럼 같은 기본 블록을 확장하면 관리창의 **블록과 편집 영역 선택**에서 원하는 제공자를 고른다. 블록별로 선택할 수 있다. 경쟁하는 항목의 제공자가 정해지기 전에는 해당 추가 기능을 보류한다. 나머지 블록은 계속 쓸 수 있다. 작품에 이미 저장한 데이터와 실행 함수는 선택 기록과 분리된다.
+카메라와 눈금자처럼 같은 드롭다운에 선택지를 추가하는 플러그인은 함께 쓸 수 있다. 각 블록에서 원하는 항목을 바로 고른다. 블록 전체를 대체하는 기능이나 공유 값의 제공자가 겹칠 때는 관리창의 **블록과 편집 영역 선택**을 사용한다. 드롭다운을 확장하는 방법은 8절에서 다룬다.
 
 둘 이상의 패키지가 같은 값을 제공하고 다른 패키지가 그 값을 읽으면 **공유 값** 항목이 나타난다. 예를 들어 물리에서 사용할 카메라 좌표와 시간 배율을 어느 플러그인에서 받을지 고를 수 있다. 선택하기 전에는 두 제공자 중 하나를 임의로 연결하지 않는다. 플러그인 파일이 바뀌면 해당 선택을 다시 확인한다.
 
@@ -92,7 +94,7 @@ npm run validate -- examples/grid.erp examples/dashboard.erp
 
 - `author.mjs`가 내 패키지의 원본이다. 배포 전에 직접 소유한 고유 ID와 버전을 넣는다. 이미 배포한 ID·버전의 내용이 바뀌면 버전을 올린다.
 - `npm run check`는 고정한 SDK와 검사 모듈의 파일 해시, 모듈 로딩, 두 번 빌드한 결과의 바이트 일치, 일반 ERP 문서 검사를 확인한다. 출처를 신뢰하는 저작 스크립트에서만 실행한다.
-- `npm run build` 결과는 `dist/`에 생긴다. `npm run examples`는 `examples/plugins.mjs`로 예제 9개를 다시 만든다.
+- `npm run build` 결과는 `dist/`에 생긴다. `npm run examples`는 `examples/plugins.mjs`로 예제 11개를 다시 만든다.
 - 받은 **일반 데이터 파일**은 `node check.mjs 파일.erp`로 검사한다. 이 명령은 파일을 데이터로 읽고 검토 상태, 공개 블록 수, 사용한 순정 블록 종류, 편집 기능을 보여 준다. 저장소에서는 `node tools/check_erp_data.mjs 파일.erp`를 쓴다.
 - `ADMITTED_FOR_REVIEW`는 형식 검사를 통과해 검토할 수 있다는 뜻이다. 대상 편집기의 블록 모양, 저장과 재실행, 작품의 성능은 별도 확인한다. 여러 리소스를 담는 bundle·코드형 파일은 해당 전용 검사 경로를 사용한다.
 
@@ -174,6 +176,7 @@ const doc = defineEditorPackage(
 | 제작 API | 역할 |
 | --- | --- |
 | `presentation.palette` | 공개할 함수 ID와 순서를 정한다. 빠진 함수는 팔레트에서 숨는다 |
+| `dropdown`, `dropdownOption` | 이미 있는 순정·플러그인 드롭다운에 여러 패키지가 항목을 보탠다. 8절 참조 |
 | `functionChoice` | 입력·기본값·종류·대상이 같은 공개 함수들을 한 블록의 드롭다운에 묶는다. 대표 함수만 팔레트에 넣는다 |
 | `nameCollection`, `nameInput` | 속성 탭의 이름 목록과 블록 입력을 연결한다. 모음 16개, 모음별 최대 256개, 초기 이름 최대 16개 |
 | `adapterChoice` | 명시한 순정 명령에 기본과 사용자 동작을 제공한다. 대상은 비공개·오브젝트 결합 명령이고 슬롯 이름과 입력 순서가 맞아야 한다 |
@@ -280,3 +283,111 @@ const doc = defineEditorPackage(
 | `timer_start` | 0 | 초시계 시작하기 |
 | `timer_stop` | 0 | 초시계 멈추기 |
 | `timer_reset` | 0 | 초시계 초기화하기 |
+
+## 7. 저장한 작품에서 플러그인 코드 구분하기
+
+엔트리루트는 확장이 없는 곳에서도 실행되도록 플러그인 구현을 일반 엔트리 블록으로 저장한다.
+작품의 작성 분량이나 코드 구조를 분석할 때는 원본 전체와 자동 생성 부분을 구분한 결과를 함께 표시한다.
+플러그인 창의 **작품 코드 구분표**에서 PC에 저장한 `.ent` 파일을 선택하면 이 기기에서 구분표를 만들 수 있다.
+작품 파일, 편집 중인 코드와 플러그인 설치 상태는 그대로 유지된다.
+
+다른 도구에서는 SDK의 `code-origin.mjs` 모듈을 직접 불러온다. 플러그인 코드 실행이나 엔트리 접속이 필요 없다.
+`project`에는 해당 파일에서 읽은 프로젝트 JSON을, `file`에는 압축을 풀기 전 원본 File 또는 Blob을 전달한다.
+
+```js
+import { partitionEntryProject, bindOriginMap } from './sdk/code-origin.mjs';
+
+export async function compareProject(project, file, analyze) {
+    const { map, review } = partitionEntryProject(project);
+    const report = await bindOriginMap(map, file);
+    return {
+        original: analyze(project),
+        reviewed: analyze(review),
+        report
+    };
+}
+```
+
+- `review`는 분석용 메모리 사본이다. 내부 함수 정의가 빠질 수 있어 실행하거나 다시 저장하면 안 된다.
+  직접 배치한 호출과 입력은 남는다. 반복 보조 함수에 들어간 본문은 원래 호출을 한 곳으로 좁힐 수 있을 때만 그 위치에서 한 번 센다.
+- `originReport(project, file)`은 구분표만 반환한다. `schema`는 `entryroot.code-origin/1`이고 `source`는 원본의 SHA-256과 바이트 수다.
+  구분표를 전달할 때는 프로젝트 본문과 점수가 포함되지 않는다. 같은 파일을 확인할 수 있는 파일 지문과 패키지 식별 정보는 포함된다.
+- `summary`의 전체 블록 수는 `reviewBlocks`와 `generatedBlocks`의 합이다. `objects`, `functions`, `variables`, `messages`, `tables`는 구분된 자료의 건수다.
+- `components`의 `collection`과 `index`가 원본 배열 위치다. 각 `ranges` 항목은 `[시작 번호, 블록 수, 구분 근거]`다.
+  번호는 0부터 시작한다. 각 오브젝트의 `script`와 함수의 `content`에서 매번 새로 세며 블록 자신, 입력, 내부 문장 순으로 순회한다.
+  `mixed`에서는 구간에 표시된 블록만 구분한다. 본문을 옮긴 함수도 구간 밖의 코드를 유지한다.
+- `links`의 `call`은 호출 위치와 함수 번호를 연결하고 `moved-body`는 원본 함수의 본문 위치와 호출 위치를 연결한다.
+  `unresolved`에는 중복 식별자나 모호한 구조 등 주의할 위치가 담긴다. 형식을 해석할 수 없으면 원본 결과만 표시한다.
+- 공식 플러그인과 외부 플러그인에 같은 규칙을 적용한다. 함수 선언과 본문의 생성 규칙, 호출, 소유자와 상태 참조, 반복문 경계를 확인한다.
+  표시 이름, 가운뎃점, ID 길이, 플러그인이 직접 작성한 표시만으로 코드를 구분하지 않는다.
+
+구분표는 저장 구조로 추정한 결과다. 예전 형식이나 직접 수정된 코드에는 오차가 있을 수 있다.
+누가 작성했는지 또는 AI를 사용했는지 증명할 수 없다. 다른 곳에서 받은 구분표는 원본으로 다시 계산해 대조한다.
+해당 형식을 지원하지 않는 분석 도구는 계속 원본 전체를 읽는다.
+
+## 8. 다른 블록의 드롭다운에 함께 항목 넣기
+
+드롭다운 항목을 추가하는 `dropdowns` 선언은 EntryRoot 1.1.0부터 지원한다. 같은 릴리스의 SDK로 제작한다. 먼저 `grid.erp`, `shortcuts.erp`, `waypoints.erp`를 설치한다. **모눈이동**의 가로 이동 블록을 꺼내 방향을 열면 기존 가로·세로와 두 플러그인의 항목이 함께 보인다. 이동량을 10으로 두고 ‘대각 경로’를 고르면 x와 y를 각각 10만큼 바꾼다. 작품에는 일반 엔트리 함수 호출이 들어가므로 확장을 끈 상태로도 실행할 수 있다.
+
+### 블록을 만들지 않고 선택지 추가하기
+
+독립 SDK 폴더에서 아래 내용을 `author.mjs`에 넣고 빌드한다. 자기 패키지 ID는 기존 파일과 겹치지 않게 정한다.
+
+```js
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { checkData } from './check.mjs';
+import { defineDropdownPackage, serializePackage } from './sdk/builder.mjs';
+import { blockDropdown, dropdown, dropdownOption, menuDropdown, pluginDropdown } from './sdk/kit.mjs';
+
+const document = defineDropdownPackage({
+    id: 'dev.example.mymenus', name: '모양과 이동 도우미', version: '1.0.0',
+}, [
+    dropdown(menuDropdown('pictures'),
+        dropdownOption('next', '다음 모양', { shift: 1 }),
+        dropdownOption('last', '마지막 모양', { index: -1 })),
+    dropdown(blockDropdown('locate', 'VALUE'),
+        dropdownOption('cursor', '커서 위치', 'mouse')),
+    dropdown(pluginDropdown('dev.example.grid', 'horizontal', '@choice'),
+        dropdownOption('up', '위아래 방향', 'vertical')),
+]);
+const output = process.argv[2];
+const bytes = Buffer.from(serializePackage(document));
+await checkData(bytes);
+await fs.mkdir(path.dirname(output), { recursive: true });
+await fs.writeFile(output, bytes);
+```
+
+블록이나 설정이 이미 있으면 `definePackage({ package: metadata, functions, dropdowns })`로 같은 배열을 함께 넣는다. `dropdown(target, ...options)`의 옵션은 `dropdownOption(id, label, action)`으로 만든다. ID는 같은 대상 안에서 고유해야 한다. 한 ERP에 대상 선언은 최대 256개, 항목은 모두 합쳐 최대 512개다.
+
+### 대상 찾기
+
+| 원하는 대상 | 지정 방법 |
+| --- | --- |
+| 블록의 특정 칸 | `blockDropdown('locate', 'VALUE')`. 칸 이름이 없다면 `blockDropdown('locate', 1)`처럼 1부터 세는 입력 번호를 쓴다. |
+| 같은 목록을 쓰는 모든 블록 | `menuDropdown('pictures')`. 메뉴를 열 때 현재 오브젝트의 목록을 읽는다. |
+| 플러그인 공개 함수의 선택 칸 | `pluginDropdown('dev.example.waypoints', 'sign', 'word')` |
+| 여러 동작을 묶은 선택 칸 | `pluginDropdown('dev.example.grid', 'horizontal', '@choice')`. 대표 함수 ID를 사용한다. |
+| 기본·추가 동작을 고르는 칸 | `pluginDropdown('dev.example.snap', 'rotate_absolute', '@mode')`. 합쳐진 전체 목록은 `blockDropdown('rotate_absolute', '@mode')`로 지정한다. |
+| 플러그인 이름 모음 | `collectionDropdown('dev.example.grid', 'landmarks')` |
+| 플러그인 설정의 선택 칸 | `settingDropdown('dev.example.grid', 'multiplier')`. 원래 설정의 허용값과 저장 절차를 따른다. |
+
+`kit.mjs`의 `listPluginDropdowns(document)`는 일반 ERP나 번들의 데이터에서 대상 목록을 뽑는다. `listBlockDropdowns(Entry.block)`는 엔트리 개발 환경에서 블록별 입력 키와 순번을 확인하는 함수다. 목록을 만들 때 동적 메뉴 함수를 실행하지 않는다. 일반 ERP에 자바스크립트를 넣을 필요가 없다.
+
+- 칸·블록·메뉴·플러그인·함수 ID 등에서 `*`는 그 종류의 모든 대상을 뜻한다. `blockDropdown('*', 'VALUE')`는 이름이 VALUE인 드롭다운, `pluginDropdown('*', '*', '@choice')`는 설치된 함수 묶음의 선택 칸을 가리킨다. 대상이 없을 때는 항목을 표시하지 않는다.
+- 엔트리의 일반·동적·추가 드롭다운과 키보드 목록, 이를 사용하는 플러그인 필드가 대상이다. 별도 화면을 직접 그리는 도구의 임의 HTML이나 색상 선택기는 이 계약의 대상에서 빠진다.
+
+### 선택하면 무슨 일이 일어나는가
+
+| 동작 | 예시와 결과 |
+| --- | --- |
+| 기존 값 선택 | `'mouse'`, `32`, `{ value: 'x' }`는 해당 원래 값을 선택한다. `{ label: '출발' }`은 현재 이름으로 찾는다. 값이나 이름이 두 항목에 걸치면 이 선택지는 표시하지 않는다. |
+| 순서와 이동 | `{ index: 1 }`은 처음, `{ index: -1 }`은 끝, `{ shift: -1 }`은 현재 값에서 이전 항목이다. 이동은 양 끝을 이어 순환한다. `prefix`, `suffix`, `contains`로 이름을 먼저 거를 수 있다. |
+| 새 글자 | `{ text: '귀환' }`은 일반 ERP의 이름·글자 선택 칸에 실제 글자 값을 넣는다. 작품의 오브젝트·모양·변수 ID나 다른 플러그인의 설정값을 새로 만들지 않는다. |
+| 새 동작 | `{ call: 'center' }`는 이 선택지를 제공하는 패키지의 공개 함수를 사용한다. `{ call: 'convert', retain: true }`는 선택 전 칸의 원래 값도 함수에 넘긴다. |
+
+`call`은 결과 종류가 같고 남는 입력의 개수·순서·판단값 여부가 맞는 경우에만 보인다. 동작을 바꿀 때 나머지 입력 블록을 보존한다. 이벤트나 안쪽 실행문이 달린 블록 전체를 이 방식으로 교체할 수는 없다. 실행 중이거나 읽기 전용인 경우에도 교체하지 않는다. 기다리기와 반복 안의 코드를 유지하며 배율을 바꾸려면 `scaleChoice`를 쓴다.
+
+기존 `@choice` 묶음 하나를 정확히 지정하고 호출 대상의 입력이 호환되면 그 묶음의 메뉴를 이어 쓸 수 있다. 다른 경우에는 **블록 전환**으로 표시하며, 실행 취소로 원래 블록으로 돌아간다. `examples/plugins.mjs`의 `waypoints()`가 두 가지를 모두 보여 준다.
+
+항목은 원래 목록에 이어 표시한다. 블록에서는 탭이나 패키지의 이름을 붙여 출처를 구분하며 설정에서는 패키지 ID를 보여 준다. 두 패키지가 같은 글자나 같은 내부 값을 써도 다른 패키지의 선언을 덮어쓰지 않는다. 표시용 식별자는 파일에 저장하지 않는다. 위치·배율 선택의 주인이 불명확한 이전 저장본은 순정 계산을 유지한다.

@@ -294,7 +294,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
                     }) || null
                 );
             };
-            const bindings = globalThis[Symbol.for('entryroot.choice-bindings/1')];
+            const choiceBindings = globalThis[Symbol.for('entryroot.choice-bindings/1')];
             const uniquePackages = [
                 ...new Map(
                     presentedPackages.map((item) => [item.plan.package.admittedDigest, item]),
@@ -318,7 +318,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
                                 fieldType: 'EntryRootAdapterChoice',
                             };
                         }
-                        if (choice.kind === 'frame') return bindings.frame(item.plan, choice);
+                        if (choice.kind === 'frame') return choiceBindings.frame(item.plan, choice);
                         const providers = item.plan.provides.filter(
                             (claim) => claim.capability === choice.capability,
                         );
@@ -350,7 +350,11 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
 
             const valueOwner = globalThis[Symbol.for('entryroot.value-choices/1')];
             const valueSpecification = uniquePackages.flatMap((item) =>
-                item.plan.valueChoices?.length ? bindings.values(item.plan, localizedServiceLabel) : [],
+                item.plan.valueChoices?.length
+                    ? choiceBindings
+                          .values(item.plan, localizedServiceLabel)
+                          .map((row) => ({ ...row, providerName: item.category.label }))
+                    : [],
             );
             if (
                 (valueSpecification.length || valueOwner) &&
@@ -452,6 +456,7 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
             for (const item of presentedPackages) {
                 const state = packageStates.get(item.plan.package.admittedDigest);
                 if (state) {
+                    state.providerName ??= item.category.label;
                     state.functionChoices = item.functionChoices;
                     state.flowChoices = item.flowChoices;
                 }
@@ -470,7 +475,18 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
             for (const plan of plans.values()) {
                 for (const adapter of plan.nativeAdapters) {
                     const restore = restoreOnly.get(plan.package.admittedDigest)?.has(adapter.nativeType);
-                    const key = restore ? 'restore:' + adapter.nativeType : adapter.nativeType;
+                    const owner = plan.package.admittedDigest;
+                    const menuChoice = flowSpecification.some(
+                        (c) =>
+                            c.ownerKey === owner &&
+                            c.kind === 'adapter' &&
+                            c.nativeBlock === adapter.nativeType,
+                    );
+                    const key = menuChoice
+                        ? owner + ':' + adapter.nativeType
+                        : restore
+                          ? 'restore:' + adapter.nativeType
+                          : adapter.nativeType;
                     if (!adapterClaims.has(key)) {
                         adapterClaims.set(key, []);
                     }
@@ -504,7 +520,9 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
                     const customType = choice.existingOnly
                         ? choice.nativeBlock
                         : [...flowChoiceTargets].find(
-                              ([, nativeType]) => nativeType === choice.nativeBlock,
+                              ([type, nativeType]) =>
+                                  nativeType === choice.nativeBlock &&
+                                  Entry.block[type]?.__entryRootFlowChoice?.ownerKey === digestValue,
                           )?.[0];
                     if (index < 0 || !customType) continue;
                     const [adapter] = active.splice(index, 1);
@@ -619,6 +637,12 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
                         emphasizedColor: category.appearance.emphasizedColor,
                         blockIcon: category.blockIcon,
 
+                        dropdownTarget: {
+                            plugin: item.plan.package.id,
+                            function: model.sourceId,
+                            ...(functionChoice ? { group: functionChoice.representative } : {}),
+                            inputs: templateInputsOf(model).map((input) => input.id),
+                        },
                         inputWidgets: templateInputsOf(model).map((input) => {
                             const descriptor = item.inputWidgets.find(
                                 (descriptor) =>
@@ -674,6 +698,11 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
                         nativeType: choice.nativeType,
                         boundPrefix: choice.digest.slice(0, 24),
                         boundSuffix: choice.adapter.function.slice(-4),
+                        dropdownTarget: {
+                            plugin: item.plan.package.id,
+                            function: choice.nativeType,
+                            inputs: [],
+                        },
                         adapterChoice: {
                             customType: choice.customType,
                             options: choice.options,
@@ -681,6 +710,13 @@ globalThis[Symbol.for('entryroot.block-data.editor/1')].define?.('presentation',
                         },
                     });
                 }
+            }
+            if (bindings.request.dropdowns?.length) {
+                bindings.joinDropdownChoices(
+                    bindings.request.dropdowns,
+                    packageStates,
+                    nextFacadeByBlockType,
+                );
             }
             for (const blockType of menu.__entryRootFacadeByBlockType?.keys?.() || []) {
                 if (!nextFacadeByBlockType.has(blockType)) {
