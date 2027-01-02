@@ -5,6 +5,8 @@ export const PAGE_SCRIPT_MATCHES = Object.freeze(['https://playentry.org/ws/*'])
 export const MAIN_WORLD_SCRIPTS = Object.freeze(
     [
         ['foundation', 'foundation/artifact-compiler.js'],
+        ['foundation', 'sdk/project-structure.js'],
+        ['foundation', 'sdk/project-format.js'],
         ['foundation', 'foundations/block-data/function-scan.js'],
         ['foundation', 'foundation/change-notify.js'],
         ['foundation', 'foundations/block-data/choice-bindings.js'],
@@ -110,7 +112,9 @@ const shared = ({ tier, path }) =>
     path !== 'foundations/block-data/editor/tool-actions.js' &&
     (path.startsWith('foundation/') ||
         path.startsWith('foundations/block-data/') ||
-        path.startsWith('entry/'));
+        path.startsWith('entry/') ||
+        path === 'sdk/project-structure.js' ||
+        path === 'sdk/project-format.js');
 
 const firstOptional = MAIN_WORLD_SCRIPTS.findIndex((row) => !shared(row));
 const prefixLength = firstOptional < 0 ? MAIN_WORLD_SCRIPTS.length : firstOptional;

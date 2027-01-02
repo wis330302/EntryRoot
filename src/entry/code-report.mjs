@@ -1,15 +1,22 @@
 'use strict';
 
 import { readProjectForReview } from './picture-file.mjs';
-import { originReport } from '../sdk/code-origin.mjs';
+import { reviewEntryFile } from '../sdk/code-origin.mjs';
 
 const failure = '코드를 구분할 수 없습니다. 원본 작품 파일을 확인해 주세요.';
 if (typeof window === 'undefined' && typeof globalThis.postMessage === 'function') {
     globalThis.onmessage = async ({ data }) => {
         try {
             const project = await readProjectForReview(data);
-            const report = await originReport(project, data);
-            globalThis.postMessage({ report });
+            const { report, review } = await reviewEntryFile(project, data);
+            const json = (value) => new Blob([JSON.stringify(value)], { type: 'application/json' });
+            globalThis.postMessage({
+                origin: json(report),
+                review: json(review),
+                summary: report.summary,
+                hash: report.source.sha256,
+                unknown: report.unresolved.length,
+            });
         } catch {
             globalThis.postMessage({ error: failure });
         }
@@ -21,11 +28,12 @@ export function connectCodeReport(root) {
     const input = root.querySelector('#report-project');
     const status = root.querySelector('#report-status');
     const download = root.querySelector('#report-download');
+    const reviewButton = root.querySelector('#review-download');
     const format = (n) => n.toLocaleString('ko-KR');
-    let file, filename;
+    let files, filename;
     input.addEventListener('change', () => {
-        file = null;
-        download.disabled = true;
+        files = null;
+        download.disabled = reviewButton.disabled = true;
         const source = input.files[0];
         input.value = '';
         status.textContent = '';
@@ -35,31 +43,29 @@ export function connectCodeReport(root) {
         let worker,
             timer,
             done = false;
-        const finish = ({ report, error } = {}) => {
+        const finish = ({ origin, review, summary, hash, unknown, error } = {}) => {
             if (done) return;
             done = true;
             worker?.terminate();
             clearTimeout(timer);
             input.disabled = false;
-            if (!report) {
+            if (!origin || !review) {
                 status.textContent = error || failure;
                 return;
             }
-            const { summary, unresolved } = report;
             status.textContent =
-                '전체 ' +
+                source.name +
+                ' 전체 ' +
                 format(summary.totalBlocks) +
                 '개 중 자동 생성으로 구분한 블록 ' +
                 format(summary.generatedBlocks) +
                 '개, 검토할 블록 ' +
                 format(summary.reviewBlocks) +
                 '개.' +
-                (unresolved.length
-                    ? ' 출처가 불분명한 항목 ' + format(unresolved.length) + '곳은 검토에 남겼습니다.'
-                    : '');
-            filename = 'EntryRoot-' + report.source.sha256.slice(0, 12) + '.origin.json';
-            file = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
-            download.disabled = false;
+                (unknown ? ' 출처가 불분명한 항목 ' + format(unknown) + '곳은 검토에 남겼습니다.' : '');
+            filename = 'EntryRoot-' + hash.slice(0, 12);
+            files = { origin, review };
+            download.disabled = reviewButton.disabled = false;
         };
         try {
             worker = new Worker(import.meta.url, { type: 'module' });
@@ -71,13 +77,15 @@ export function connectCodeReport(root) {
             finish();
         }
     });
-    download.addEventListener('click', () => {
-        if (!file) return;
+    function save(key) {
+        if (!files) return;
         const link = document.createElement('a');
-        link.download = filename;
-        link.href = URL.createObjectURL(file);
+        link.download = filename + '.' + key + '.json';
+        link.href = URL.createObjectURL(files[key]);
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-    });
+    }
+    download.addEventListener('click', () => save('origin'));
+    reviewButton.addEventListener('click', () => save('review'));
     root.hidden = false;
 }

@@ -151,6 +151,8 @@ export async function createErpProject({ directory, packageId, packageName }) {
         'formula.mjs',
         'kit.mjs',
         'code-origin.mjs',
+        'project-structure.js',
+        'project-format.js',
         'asset-document.mjs',
         'authored-data.mjs',
         'block-authoring.mjs',

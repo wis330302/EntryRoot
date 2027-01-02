@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "EntryRoot",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "icons": {
     "16": "icons/entryroot-16.png",
     "20": "icons/entryroot-20.png",
@@ -27,7 +27,7 @@
     "https://playentry.org/*"
   ],
   "background": {
-    "service_worker": "foundation/worker-1.1.1.mjs",
+    "service_worker": "foundation/worker-1.1.2.mjs",
     "type": "module"
   },
   "content_security_policy": {

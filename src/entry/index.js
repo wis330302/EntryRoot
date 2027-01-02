@@ -722,6 +722,7 @@ try {
     showModePicker(document.getElementById('editor-mode'), initial.inventory.editorMode);
     document.getElementById('creator').hidden = false;
     connectPictureCopy(document.getElementById('picture-copy'));
+    connectCompactCopy(document.getElementById('upgrade-copy'), 'upgrade');
     connectCompactCopy(document.getElementById('compact-copy'));
     connectCodeReport(document.getElementById('code-report'));
     if (initial.inventory.editorMode === 'lite') {

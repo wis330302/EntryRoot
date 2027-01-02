@@ -32,7 +32,8 @@ async function list(dir, base = '') {
         .sort();
 }
 
-const runtimeSdk = new Set(['sdk/catalog.mjs', 'sdk/builder.mjs', 'sdk/actions.mjs', 'sdk/formula.mjs', 'sdk/kit.mjs', 'sdk/code-origin.mjs']);
+const runtimeSdk = new Set(['sdk/catalog.mjs', 'sdk/builder.mjs', 'sdk/actions.mjs', 'sdk/formula.mjs', 'sdk/kit.mjs',
+    'sdk/code-origin.mjs', 'sdk/project-structure.js', 'sdk/project-format.js']);
 const input = (await list(source)).filter(name => !name.startsWith('sdk/') || runtimeSdk.has(name));
 const files = new Map(
     await Promise.all(input.map(async (name) => [name, await readFile(path.join(source, name))])),

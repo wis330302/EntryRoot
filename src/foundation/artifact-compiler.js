@@ -1355,10 +1355,22 @@
         }
         return lowered ? work : artifact;
     };
+    const projectFormat = () => globalThis[Symbol.for('entryroot.project-format/1')];
+    let storageStatus = 'idle';
     const finishExport = (source, mode, failed = false) => {
-        const artifact = lowerEditorChoices(source);
+        let artifact = lowerEditorChoices(source);
         if (mode === 'save' && !failed) compactArtifact(artifact);
         if (mode === 'save' || failed || artifact !== source) checkOutput(artifact, mode);
+
+        if (mode === 'save' && !failed && projectFormat() && !verbatimEntry) {
+            try {
+                const saved = projectFormat().upgrade(artifact);
+                artifact = saved.project;
+                storageStatus = saved.status;
+            } catch {
+                storageStatus = 'kept-original';
+            }
+        }
         ownedArtifacts.add(artifact);
         return artifact;
     };
@@ -1412,7 +1424,7 @@
             if (exportPassDepth) return Reflect.apply(baseExport, this, args);
             const source = withNativeStringify(() => passExport(() => Reflect.apply(baseExport, this, args)));
             if (!source || typeof source !== 'object') return source;
-            if (!transforms.size) return finishExport(source, 'save');
+            if (verbatimEntry === Entry && storageStatus === 'invalid-map') return source;
 
             if (!siteSaving() && exportIntent() === 'backup') {
                 let backup = source;
@@ -1434,6 +1446,7 @@
                 if (notes) backup[BACKUP_NOTES] = notes;
                 return finishExport(backup, 'backup', failed);
             }
+            if (!transforms.size) return finishExport(source, 'save');
 
             let artifact;
             const pendingReports = [];
@@ -1514,6 +1527,24 @@
                 reinstallStatus = [];
             }
             const revision = loadPassDepth ? 0 : ++loadRevision;
+            if (revision && projectFormat() && input && typeof input === 'object') {
+                try {
+                    const restored = projectFormat().restore(input);
+                    if (restored.project !== input) {
+                        if (ownedArtifacts.delete(input)) ownedArtifacts.add(restored.project);
+                        input = restored.project;
+                        storageStatus = 'restored';
+                    } else storageStatus = 'original';
+                } catch {
+                    storageStatus = 'invalid-map';
+                    verbatimEntry = Entry;
+                    return withListRedrawDeferred(() =>
+                        withNativeStringify(() =>
+                            passLoad(() => Reflect.apply(baseLoad, this, [input, ...args])),
+                        ),
+                    );
+                }
+            }
             if (revision && beforeProjectLoad) {
                 try {
                     beforeProjectLoad(input);
@@ -1954,6 +1985,7 @@
                     transforms.size && [...transforms.values()].every((record) => record.immutable),
                 ),
                 saveCompaction: Object.freeze({ ...compaction }),
+                projectFormat: storageStatus,
             });
         },
     });

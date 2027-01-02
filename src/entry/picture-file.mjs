@@ -216,7 +216,7 @@ export async function readProjectForReview(file) {
     return project;
 }
 
-export async function compactProjectFile(file, compact) {
+async function projectCopy(file, rewrite) {
     const files = entries(await decompress(file), 48 * MiB);
     const input = files.get(projectPath).data;
     const source = decode.decode(input);
@@ -226,14 +226,47 @@ export async function compactProjectFile(file, compact) {
         JSON.stringify(project) === source,
         '원래 데이터를 그대로 보존할 수 없어 사본을 만들지 않았습니다.',
     );
-    compact(project);
-    const updated = encode.encode(JSON.stringify(project));
-    check(updated.length < input.length, '생략할 수 있는 블록 기본값이 없습니다.');
+    const { text, summary } = rewrite(project, source);
+    const updated = encode.encode(text);
+    check(updated.length <= 48 * MiB, '변환한 작품 데이터가 48MB를 넘습니다.');
+    if (!summary) check(updated.length < input.length, '생략할 수 있는 블록 기본값이 없습니다.');
     const parts = [];
     for (const [name, entry] of files) {
         parts.push(name === projectPath ? record(name, updated) : entry.raw);
     }
-    return { copy: await writeCopy(parts), beforeBytes: input.length, afterBytes: updated.length };
+    return {
+        copy: await writeCopy(parts),
+        beforeBytes: input.length,
+        afterBytes: updated.length,
+        ...(summary ? { summary } : {}),
+    };
+}
+
+export async function compactProjectFile(file, compact) {
+    return projectCopy(file, (project) => {
+        compact(project);
+        return { text: JSON.stringify(project) };
+    });
+}
+
+export async function upgradeProjectFile(file, { offerPrevious = false } = {}) {
+    const { upgradeEntryProject, restoreEntryProject } = await import('../sdk/code-origin.mjs');
+    return projectCopy(file, (project, source) => {
+        if (offerPrevious) {
+            const previous = restoreEntryProject(project);
+            if (previous !== project) return { text: JSON.stringify(previous), summary: { previous: true } };
+        }
+        const result = upgradeEntryProject(project);
+        check(result.status !== 'current', '이미 새 저장 형식을 쓰는 작품입니다.');
+        check(result.status === 'upgraded', '업그레이드할 엔트리루트 생성 코드를 확인할 수 없습니다.');
+        const text = JSON.stringify(result.project);
+
+        check(
+            JSON.stringify(restoreEntryProject(JSON.parse(text))) === source,
+            '이전 작품을 똑같이 복원할 수 없어 사본을 만들지 않았습니다.',
+        );
+        return { text, summary: result.summary };
+    });
 }
 
 export async function openPictureProject(file) {

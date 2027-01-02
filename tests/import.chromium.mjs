@@ -107,7 +107,7 @@ try {
     await checkFallback('#close', '×');
     await panel.locator('#close').focus();
     const tabOrder = ['#close', '#choose-files', '[data-mode="normal"]', '[data-mode="lite"]',
-        '#creator > summary', '#picture-copy > summary', '#compact-copy > summary', '#code-report > summary'];
+        '#creator > summary', '#picture-copy > summary', '#upgrade-copy > summary', '#compact-copy > summary', '#code-report > summary'];
     async function verifyTabCycle(order) {
         for (const [key, sequence] of [['Tab', [...order.slice(1), order[0]]],
             ['Shift+Tab', [...order.slice(1).reverse(), order[0]]]]) {
@@ -125,9 +125,15 @@ try {
     await panel.locator('#picture-copy > summary').press('Enter');
     await panel.locator('#picture-project').waitFor();
     await panel.locator('#close').focus();
-    await verifyTabCycle([...tabOrder.slice(0, -2), '#picture-project', ...tabOrder.slice(-2)]);
+    await verifyTabCycle([...tabOrder.slice(0, -3), '#picture-project', ...tabOrder.slice(-3)]);
     await panel.locator('#picture-copy > summary').press('Enter');
     await panel.locator('#picture-project').waitFor({ state: 'hidden' });
+    await panel.locator('#upgrade-copy > summary').press('Enter');
+    await panel.locator('#upgrade-project').waitFor();
+    await panel.locator('#close').focus();
+    await verifyTabCycle([...tabOrder.slice(0, -2), '#upgrade-project', ...tabOrder.slice(-2)]);
+    await panel.locator('#upgrade-copy > summary').press('Enter');
+    await panel.locator('#upgrade-project').waitFor({ state: 'hidden' });
     await panel.locator('#compact-copy > summary').press('Enter');
     await panel.locator('#compact-project').waitFor();
     await panel.locator('#close').focus();
