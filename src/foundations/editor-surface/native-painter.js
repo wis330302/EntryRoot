@@ -675,6 +675,10 @@
                 if (button.isConnected) button.className = className;
             }
             tab.nativeClasses?.clear();
+            for (const [icon, fill] of tab.nativeIcons || []) {
+                if (icon.isConnected && icon.style.fill === 'currentcolor') icon.style.fill = fill;
+            }
+            tab.nativeIcons?.clear();
             if (tab.lastNative?.isConnected) {
                 tab.lastNative.style.borderTopRightRadius = tab.lastNativeRadius?.top || '';
                 tab.lastNative.style.borderBottomRightRadius = tab.lastNativeRadius?.bottom || '';
@@ -1017,6 +1021,7 @@
                 selectedClass: s.modeSelectedClass || classes.selected,
                 originNativeButton: classes.selectedButton,
                 nativeClasses: new Map(),
+                nativeIcons: new Map(),
             };
             modeTab.scheduleLayout = () => {
                 if (modeTab.layoutFrame) return;
@@ -1079,6 +1084,12 @@
                           : '';
                     const inactive = modeClass(inactiveBase, position);
                     if (native.className !== inactive) native.className = inactive;
+
+                    const icon = native.querySelector('svg');
+                    if (icon && icon.style.fill !== 'currentcolor') {
+                        tab.nativeIcons.set(icon, icon.style.fill);
+                        icon.style.fill = 'currentcolor';
+                    }
                 }
             } else if (tab.nativeClasses.size) {
                 restoreNativeModeButtons(tab);
@@ -1103,11 +1114,52 @@
 
         const GUIDE_COLOR = '#ff7a1a';
         const ENTRY_FONT = 'NanumGothic, HelveticaNeue, AppleSDGothicNeo-Regular, sans-serif';
+        const COLLIDER_MARK =
+            '<path fill="#FFF" stroke="#4F80FF" d="M12.5 12.5h11v11h-11z"></path>' +
+            '<path stroke="#4F80FF" stroke-linecap="round" d="M15.5 15.5l5 5M20.5 15.5l-5 5"></path>';
+        const ACTION_ICONS = {
+            scope:
+                '<path fill="#FFF" stroke="#4F80FF" stroke-dasharray="2,1,2,1" stroke-width="0.5" d="M6 1h14v14H6z"></path>' +
+                '<path fill="#FFB500" stroke="#4F80FF" stroke-dasharray="2,1,2,1" stroke-width="0.5" d="M1 5h14v14H1z"></path>',
+            import:
+                '<path fill="#FFF" stroke="#4F80FF" d="M1.5 2.5h17v14h-17z"></path>' +
+                '<path fill="#FFB500" d="M3 15l4.5-6 3 3.5 2-2L17 15zM12.5 5.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"></path>',
+        };
+        function actionButton(section, name, run) {
+            const item = section.cloneNode(true);
+            const button = item.querySelector('button');
+            item.dataset.entryrootSurfaceAction = name;
+            button.type = 'button';
+            button.removeAttribute('disabled');
+            button.querySelector('.icon').innerHTML =
+                '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">' +
+                `<g fill="none" fill-rule="nonzero">${ACTION_ICONS[name]}${COLLIDER_MARK}</g></svg>`;
+            const label = button.querySelector('.label');
+            label.style.whiteSpace = 'nowrap';
+            button.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                run();
+            });
+            return { item, button, label };
+        }
+        function labelAction({ item, button, label }, value) {
+            const display = value ? '' : 'none';
+            if (item.style.display !== display) item.style.display = display;
+            if (!value || (label.textContent === value && button.style.width)) return;
+            label.textContent = value;
+
+            const before = parseFloat(button.style.width) || 0;
+            button.style.width = item.style.width = label.style.width = '';
+            const width = Math.max(before, button.offsetWidth, label.scrollWidth + 12);
+            button.style.width = `${width}px`;
+            item.style.width = `${width + 1}px`;
+            button.querySelector('.icon').style.width = label.style.width = '100%';
+        }
         function layoutSurfaceActions(s) {
             if (!s.modeTab || (!s.importLabel && !s.guideCaption && !s.scopeLabel)) {
                 s.actionsUi?.status.remove();
-                s.actionsUi?.importWrap.remove();
-                s.actionsUi?.scopeWrap.remove();
+                s.actionsUi?.group.remove();
                 s.actionsUi = null;
                 return;
             }
@@ -1116,53 +1168,39 @@
             );
             if (!anchor?.parentElement?.parentElement) return;
             const wrapper = anchor.parentElement;
+            const native = s.root.querySelector(
+                '.top_area .ControlPanel .btn_group:not([data-entryroot-surface-actions])',
+            );
+            const section = native?.querySelector('.section');
+            if (!section?.querySelector('button .icon') || !section.querySelector('button .label')) return;
             if (!s.actionsUi) {
                 const status = wrapper.cloneNode(false);
                 status.dataset.entryrootSurfaceAction = 'status';
                 status.style.cssText =
-                    'position:absolute;right:16px;top:0;bottom:0;align-items:center;margin:0;';
+                    'position:absolute;right:16px;bottom:8px;align-items:center;margin:0;padding:0;';
                 const text = document.createElement('span');
                 text.style.cssText =
-                    `display:inline-flex;align-items:center;height:32px;font-family:${ENTRY_FONT};` +
+                    `display:inline-flex;align-items:center;height:18px;font-family:${ENTRY_FONT};` +
                     'font-size:12px;color:#2c313d;white-space:nowrap;';
                 status.append(text);
-                const importWrap = wrapper.cloneNode(false);
-                importWrap.dataset.entryrootSurfaceAction = 'import';
-                const button = anchor.cloneNode(false);
-                button.type = 'button';
-                button.removeAttribute('disabled');
-                button.addEventListener('click', (event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    importPicture(s);
-                });
-                importWrap.append(button);
-                const scopeWrap = wrapper.cloneNode(false);
-                scopeWrap.dataset.entryrootSurfaceAction = 'scope';
-                const scopeButton = anchor.cloneNode(false);
-                scopeButton.type = 'button';
-                scopeButton.title = '누르면 바뀝니다';
-                scopeButton.removeAttribute('disabled');
-                scopeButton.addEventListener('click', (event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    changeScope(s);
-                });
-                scopeWrap.append(scopeButton);
-                s.actionsUi = { status, text, importWrap, button, scopeWrap, scopeButton };
+                const group = native.cloneNode(false);
+                group.dataset.entryrootSurfaceActions = 'true';
+                group.style.cssText = 'flex:none;order:-1;width:auto;white-space:nowrap;';
+                const scope = actionButton(section, 'scope', () => changeScope(s));
+                scope.button.title = '누르면 바뀝니다';
+                const picture = actionButton(section, 'import', () => importPicture(s));
+                group.append(scope.item, picture.item);
+                s.actionsUi = { status, text, group, scope, picture };
             }
             const ui = s.actionsUi;
-            ui.text.textContent = s.guideCaption || '';
-            ui.status.style.display = s.guideCaption ? 'flex' : 'none';
-            ui.button.textContent = s.importLabel || '';
-            ui.importWrap.style.display = s.importLabel ? '' : 'none';
-            ui.scopeButton.textContent = s.scopeLabel || '';
-            ui.scopeWrap.style.display = s.scopeLabel ? '' : 'none';
-            const row = wrapper.parentElement;
-            if (ui.importWrap.parentElement !== row || ui.importWrap.nextElementSibling !== wrapper)
-                row.insertBefore(ui.importWrap, wrapper);
-            if (ui.scopeWrap.parentElement !== row || ui.scopeWrap.nextElementSibling !== ui.importWrap)
-                row.insertBefore(ui.scopeWrap, ui.importWrap);
+            if (ui.group.parentElement !== native.parentElement) native.parentElement.append(ui.group);
+
+            const caption = s.guideCaption || '';
+            if (ui.text.textContent !== caption) ui.text.textContent = caption;
+            const display = caption ? 'flex' : 'none';
+            if (ui.status.style.display !== display) ui.status.style.display = display;
+            labelAction(ui.scope, s.scopeLabel);
+            labelAction(ui.picture, s.importLabel);
 
             const bottom = s.root.querySelector('.bottom_area');
             if (bottom && ui.status.parentElement !== bottom) bottom.append(ui.status);
@@ -2202,8 +2240,7 @@
             s.guide?.remove();
             s.guide = null;
             s.actionsUi?.status.remove();
-            s.actionsUi?.importWrap.remove();
-            s.actionsUi?.scopeWrap.remove();
+            s.actionsUi?.group.remove();
             s.actionsUi = null;
             if (s.independent) {
                 removeIndependent(s);
